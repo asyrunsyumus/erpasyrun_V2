@@ -1,5 +1,6 @@
 import { Btn, Field, inputCls, Modal } from '@/components/erp';
 import { PaymentBadge, StatusBadge } from '@/components/order-bits';
+import { ShippingCard, type ShipmentInfo, type ShippingCan } from '@/components/shipping-card';
 import ErpLayout from '@/layouts/erp-layout';
 import { rupiah } from '@/lib/format';
 import { Head, Link, useForm } from '@inertiajs/react';
@@ -45,6 +46,8 @@ interface Props {
     steps: { key: string; label: string; state: 'done' | 'now' | 'todo' | 'skipped' }[];
     cost: { cogs: number; profit: number; margin: number } | null;
     can: { mark_paid: boolean; upload_label: boolean; cancel: boolean };
+    shipment: ShipmentInfo | null;
+    shipping_can: ShippingCan;
 }
 
 function today() {
@@ -52,7 +55,7 @@ function today() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export default function OrderShow({ order, steps, cost, can }: Props) {
+export default function OrderShow({ order, steps, cost, can, shipment, shipping_can }: Props) {
     const [payOpen, setPayOpen] = useState(false);
     const [cancelOpen, setCancelOpen] = useState(false);
     const pay = useForm({ paid_at: today() });
@@ -230,6 +233,8 @@ export default function OrderShow({ order, steps, cost, can }: Props) {
                             </Btn>
                         )}
                     </section>
+
+                    <ShippingCard orderId={order.id} shipment={shipment} can={shipping_can} />
 
                     <section className="card">
                         <div className="mb-3 flex items-center gap-2">

@@ -152,7 +152,23 @@ class OrderController extends Controller
             $cost = ['cogs' => $cogs, 'profit' => $net - $cogs, 'margin' => $net > 0 ? round(($net - $cogs) / $net * 100) : 0];
         }
 
+        $shipment = \App\Models\Shipment::where('order_id', $order->id)->first();
+        $shipping = app(\App\Services\ShippingService::class);
+
         return Inertia::render('orders/show', [
+            'shipment' => $shipment ? [
+                'courier' => strtoupper($shipment->courier_company),
+                'service' => $shipment->service_name,
+                'price' => $shipment->price,
+                'waybill_id' => $shipment->waybill_id,
+                'status' => $shipment->status,
+                'is_test' => $shipment->is_test,
+            ] : null,
+            'shipping_can' => [
+                'enabled' => app(\App\Services\Biteship::class)->configured(),
+                'quote' => $shipping->canQuote($order),
+                'book' => $shipping->canBook($order),
+            ],
             'order' => [
                 'id' => $order->id,
                 'number' => $order->number,

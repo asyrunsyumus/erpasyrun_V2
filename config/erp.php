@@ -7,4 +7,7 @@ return [
 
     // Alamat resmi ERP. Di produksi, alamat lain (www., domain sementara Hostinger) dialihkan ke sini.
     'canonical_host' => env('ERP_CANONICAL_HOST', 'asyrunsyumus.com'),
+
+    // Alamat API Biteship. API key disimpan terenkripsi di tabel settings (diisi Owner), bukan di sini.
+    'biteship_url' => env('BITESHIP_URL', 'https://api.biteship.com'),
 ];

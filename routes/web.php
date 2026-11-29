@@ -19,6 +19,9 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\SetupController;
 use App\Http\Controllers\StockController;
+use App\Http\Controllers\BiteshipWebhookController;
+use App\Http\Controllers\ShippingController;
+use App\Http\Controllers\ShippingSettingsController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\WarehouseProgressController;
 use App\Support\Navigation;
@@ -30,6 +33,12 @@ Route::redirect('/', '/dashboard')->name('home');
 // Pasca-deploy (migrasi + cache). Tanpa sesi & tanpa throttle karena keduanya butuh tabel
 // yang justru dibuat oleh endpoint ini. Pengamannya: token acak ≥40 karakter, sekali pakai.
 Route::post('_deploy', DeployController::class)
+    ->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, \App\Http\Middleware\EnsureAccountUsable::class, \App\Http\Middleware\HandleInertiaRequests::class]);
+
+// Webhook Biteship (status pengiriman). Tanpa sesi/CSRF karena dipanggil server Biteship;
+// pengamannya header rahasia X-Erp-Signature (lihat BiteshipWebhookController).
+Route::post('webhooks/biteship', BiteshipWebhookController::class)
+    ->middleware('throttle:240,1')
     ->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, \App\Http\Middleware\EnsureAccountUsable::class, \App\Http\Middleware\HandleInertiaRequests::class]);
 
 // Setup akun Owner pertama (sekali pakai, bertoken).
@@ -69,6 +78,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('orders/{order}/paid', [OrderController::class, 'markPaid'])->name('orders.paid');
         Route::post('orders/{order}/label', [OrderController::class, 'uploadLabel'])->name('orders.label.upload');
         Route::get('orders/{order}/invoice', [OrderController::class, 'invoice'])->name('orders.invoice');
+        Route::post('orders/{order}/shipping/rates', [ShippingController::class, 'rates'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.rates');
+        Route::post('orders/{order}/shipping', [ShippingController::class, 'book'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.book');
 
         Route::get('imports', [ImportController::class, 'create'])->name('imports.create');
         Route::get('imports/template/{type}', [ImportController::class, 'template'])->name('imports.template');
@@ -154,6 +165,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('audit', [AuditController::class, 'index'])->name('audit.index');
         Route::get('shop-settings', [ShopSettingsController::class, 'edit'])->name('shop.index');
         Route::put('shop-settings', [ShopSettingsController::class, 'update'])->name('shop.update');
+        Route::put('shop-settings/shipping', [ShippingSettingsController::class, 'update'])->name('shop.shipping.update');
+        Route::post('shop-settings/shipping/test', [ShippingSettingsController::class, 'test'])->middleware('throttle:10,1')->name('shop.shipping.test');
         Route::post('backup', [BackupController::class, 'download'])->middleware('throttle:5,10')->name('backup.download');
     });
 
