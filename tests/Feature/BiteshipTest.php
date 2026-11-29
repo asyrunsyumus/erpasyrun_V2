@@ -96,6 +96,24 @@ class BiteshipTest extends TestCase
         $this->assertSame(self::KEY, app(\App\Services\Biteship::class)->key());
     }
 
+    public function test_courier_list_is_normalised_and_bad_input_explained()
+    {
+        $this->configure();
+        // Spasi dan huruf besar dibereskan otomatis.
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['couriers' => ' JNE, Si Cepat ,jne'])->assertSessionHasNoErrors();
+        $this->assertSame('jne,sicepat', DB::table('settings')->where('key', 'biteship_couriers')->value('value'));
+
+        // Karakter aneh tetap ditolak dengan pesan yang jelas.
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['couriers' => 'jne;sicepat'])->assertSessionHasErrors(['couriers' => 'Isi dengan kode kurir yang dipisah koma, mis. jne,sicepat. Klik Tes koneksi untuk melihat kode yang tersedia.']);
+    }
+
+    public function test_connection_test_lists_courier_codes()
+    {
+        $this->fakeApi();
+        $this->configure();
+        $this->actingAs($this->owner)->post('/shop-settings/shipping/test')->assertSessionHas('success', fn ($m) => str_contains($m, 'Kode kurir: jne, sicepat'));
+    }
+
     public function test_connection_test_uses_the_key()
     {
         $this->fakeApi();

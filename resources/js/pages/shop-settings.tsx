@@ -92,7 +92,7 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
                     <Field label="Kode pos asal" error={form.errors.origin_postal_code}>
                         <input className={inputCls + ' num'} inputMode="numeric" maxLength={5} value={form.data.origin_postal_code} onChange={(e) => form.setData('origin_postal_code', e.target.value.replace(/\D/g, ''))} />
                     </Field>
-                    <Field label="Kurir yang dicek" error={form.errors.couriers} hint="Kode kurir dipisah koma.">
+                    <Field label="Kurir yang dicek" error={form.errors.couriers} hint="Pakai kode kurir, dipisah koma, mis. jne,sicepat. Klik Tes koneksi untuk melihat kode yang tersedia.">
                         <input className={inputCls} value={form.data.couriers} onChange={(e) => form.setData('couriers', e.target.value)} />
                     </Field>
                 </div>

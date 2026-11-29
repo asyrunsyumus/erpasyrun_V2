@@ -33,14 +33,24 @@ class ShippingSettingsController extends Controller
 
     public function update(Request $request): RedirectResponse
     {
+        // Kode kurir: huruf kecil, tanpa spasi ("SiCepat, JNE" → "sicepat,jne").
+        if ($request->has('couriers')) {
+            $request->merge(['couriers' => collect(explode(',', (string) $request->input('couriers')))
+                ->map(fn ($c) => strtolower(preg_replace('/\s+/', '', $c)))->filter()->unique()->implode(',')]);
+        }
+
         $d = $request->validate([
             'api_key' => ['nullable', 'string', 'max:400', 'regex:/^biteship_(test|live)\./'],
             'origin_name' => ['nullable', 'string', 'max:120'],
             'origin_phone' => ['nullable', 'string', 'max:40'],
             'origin_address' => ['nullable', 'string', 'max:500'],
             'origin_postal_code' => ['nullable', 'digits:5'],
-            'couriers' => ['nullable', 'string', 'max:200', 'regex:/^[a-z0-9_,\-]*$/i'],
-        ], ['api_key.regex' => 'API key harus diawali biteship_test. atau biteship_live.', 'origin_postal_code.digits' => 'Kode pos harus 5 angka.']);
+            'couriers' => ['nullable', 'string', 'max:200', 'regex:/^[a-z0-9_,\-]*$/'],
+        ], [
+            'api_key.regex' => 'API key harus diawali biteship_test. atau biteship_live.',
+            'origin_postal_code.digits' => 'Kode pos harus 5 angka.',
+            'couriers.regex' => 'Isi dengan kode kurir yang dipisah koma, mis. jne,sicepat. Klik Tes koneksi untuk melihat kode yang tersedia.',
+        ]);
 
         foreach (self::KEYS as $k) {
             $field = Str::after($k, 'biteship_');
@@ -62,12 +72,15 @@ class ShippingSettingsController extends Controller
     public function test(Biteship $api): RedirectResponse
     {
         try {
-            $n = count($api->couriers());
+            $couriers = $api->couriers();
         } catch (BiteshipException $e) {
             return back()->withErrors(['biteship' => $e->getMessage()]);
         }
+        $codes = collect($couriers)->pluck('courier_code')->filter()->unique()->values();
+        $n = count($couriers);
 
-        return back()->with('success', "Terhubung ke Biteship (mode {$this->mode($api)}). {$n} kurir tersedia di akun.");
+        return back()->with('success', "Terhubung ke Biteship (mode {$this->mode($api)}). {$n} kurir tersedia di akun."
+            .($codes->isNotEmpty() ? ' Kode kurir: '.$codes->implode(', ').'.' : ''));
     }
 
     private function mode(Biteship $api): string
