@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Storage;
  */
 class KosongkanData extends Command
 {
-    protected $signature = 'erp:kosongkan-data {--confirm : Wajib. Tanpa flag ini perintah tidak menghapus apa pun}';
+    protected $signature = 'erp:kosongkan-data {--confirm : Wajib. Tanpa flag ini perintah tidak menghapus apa pun} {--keep-users : Pertahankan semua akun (dan sesi login); hanya data lain yang dikosongkan}';
 
     protected $description = 'Kosongkan semua data kecuali akun Owner dan pengaturan toko';
 
@@ -38,16 +38,22 @@ class KosongkanData extends Command
             return self::FAILURE;
         }
 
+        $keepUsers = (bool) $this->option('keep-users');
+        // Dengan --keep-users, sesi login dan token reset password ikut dipertahankan.
+        $tables = $keepUsers ? array_values(array_diff(self::TABLES, ['sessions', 'password_reset_tokens'])) : self::TABLES;
+
         Schema::disableForeignKeyConstraints();
         try {
-            DB::transaction(function () {
-                foreach (self::TABLES as $t) {
+            DB::transaction(function () use ($tables, $keepUsers) {
+                foreach ($tables as $t) {
                     if (Schema::hasTable($t)) {
                         DB::table($t)->delete();
                     }
                 }
-                // Akun selain Owner dihapus; Owner tetap.
-                DB::table('users')->where('role', '!=', Role::Owner->value)->delete();
+                // Akun selain Owner dihapus (kecuali --keep-users); Owner selalu tetap.
+                if (! $keepUsers) {
+                    DB::table('users')->where('role', '!=', Role::Owner->value)->delete();
+                }
             });
         } finally {
             Schema::enableForeignKeyConstraints();
@@ -60,7 +66,9 @@ class KosongkanData extends Command
             }
         }
 
-        $this->info('Data dikosongkan. Akun Owner dan pengaturan toko tetap.');
+        $this->info($keepUsers
+            ? 'Data dikosongkan. Semua akun dan pengaturan toko tetap.'
+            : 'Data dikosongkan. Akun Owner dan pengaturan toko tetap.');
 
         return self::SUCCESS;
     }
