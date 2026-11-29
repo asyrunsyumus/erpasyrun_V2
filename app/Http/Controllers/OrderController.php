@@ -62,7 +62,7 @@ class OrderController extends Controller
 
     public function create(): Response
     {
-        return Inertia::render('orders/create');
+        return Inertia::render('orders/create', ['shipping_enabled' => app(\App\Services\Biteship::class)->configured()]);
     }
 
     /** Pencarian customer untuk form order. */

@@ -159,6 +159,40 @@ class BiteshipTest extends TestCase
         $this->actingAs($this->admin)->postJson("/orders/{$o->id}/shipping/rates")->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Berat'));
     }
 
+    public function test_quote_from_new_order_form_works_before_order_exists()
+    {
+        $this->fakeApi();
+        $this->configure();
+        $toko = Maktabah::create(['name' => 'Dar al-Salam']);
+        $p = Product::create(['title_latin' => 'Arbain', 'weight_grams' => null, 'primary_maktabah_id' => $toko->id, 'price_egp' => 1, 'price_regular' => 70000, 'price_reseller' => 60000]);
+        $c = Customer::create(['name' => 'Budi', 'type' => 'reseller', 'phone' => '0812', 'kode_pos' => '60281']);
+
+        // Berat kitab kosong di master → memakai berat yang diisi di form.
+        $res = $this->actingAs($this->admin)->postJson('/orders/shipping/quote', [
+            'customer_id' => $c->id, 'items' => [['product_id' => $p->id, 'qty' => 3, 'weight_grams' => 300]],
+        ])->assertOk();
+        $this->assertSame([18000, 30000], array_column($res->json('rates'), 'price'));
+        $this->assertSame(0, Order::count());
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/v1/rates/couriers')
+            && $r['destination_postal_code'] === 60281 && $r['items'][0]['weight'] === 300
+            && $r['items'][0]['quantity'] === 3 && $r['items'][0]['value'] === 60000);
+
+        // Tanpa berat sama sekali → pesan jelas.
+        $this->actingAs($this->admin)->postJson('/orders/shipping/quote', ['customer_id' => $c->id, 'items' => [['product_id' => $p->id, 'qty' => 1]]])
+            ->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Berat'));
+        // Keranjang kosong ditolak validasi.
+        $this->actingAs($this->admin)->postJson('/orders/shipping/quote', ['customer_id' => $c->id, 'items' => []])->assertStatus(422)->assertJsonValidationErrors('items');
+    }
+
+    public function test_quote_is_blocked_for_warehouse_and_create_page_knows_if_enabled()
+    {
+        $this->actingAs($this->gudang)->postJson('/orders/shipping/quote', ['customer_id' => 1, 'items' => []])->assertForbidden();
+
+        $this->actingAs($this->admin)->get('/orders/create')->assertInertia(fn ($p) => $p->where('shipping_enabled', false));
+        $this->configure();
+        $this->actingAs($this->admin)->get('/orders/create')->assertInertia(fn ($p) => $p->where('shipping_enabled', true));
+    }
+
     public function test_warehouse_cannot_use_shipping()
     {
         $this->configure();

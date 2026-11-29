@@ -1,4 +1,5 @@
 import { Btn, Field, inputCls, MoneyInput, PageHeader } from '@/components/erp';
+import { OrderQuote } from '@/components/order-quote';
 import ErpLayout from '@/layouts/erp-layout';
 import { kg, rupiah } from '@/lib/format';
 import { Head, Link, useForm } from '@inertiajs/react';
@@ -107,7 +108,7 @@ const PAY: { value: Pay; title: string; desc: string }[] = [
     { value: 'paid', title: 'Lunas', desc: 'Uang sudah masuk. Langsung masuk daftar belanja.' },
 ];
 
-export default function CreateOrder() {
+export default function CreateOrder({ shipping_enabled = false }: { shipping_enabled?: boolean }) {
     const [customer, setCustomer] = useState<CustomerOpt | null>(null);
     const [lines, setLines] = useState<Line[]>([]);
     const form = useForm<{ customer_id: number | ''; channel: 'whatsapp' | 'shopee'; payment_status: Pay | ''; shipping_fee: number | ''; discount: number | ''; notes: string; items: { product_id: number; qty: number }[] }>({
@@ -348,6 +349,15 @@ export default function CreateOrder() {
                         )}
                         {errs.payment_status && <p className="text-bad mt-2 text-[13px]">{errs.payment_status}</p>}
                     </section>
+
+                    {/* 4. Ongkir lewat Biteship (hanya bila Owner sudah mengaktifkannya) */}
+                    {shipping_enabled && (
+                        <OrderQuote
+                            customerId={customer?.id ?? null}
+                            lines={lines.map((l) => ({ product_id: l.id, qty: l.qty, weight_grams: l.weight_grams === null ? Number(l.weight_input || 0) || null : null }))}
+                            onPick={(price) => form.setData('shipping_fee', price)}
+                        />
+                    )}
                 </div>
 
                 {/* Ringkasan */}

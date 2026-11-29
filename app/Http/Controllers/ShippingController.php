@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Customer;
 use App\Models\Order;
 use App\Services\BiteshipException;
 use App\Services\ShippingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /** Cek ongkir dan booking pengiriman Biteship dari halaman order (Owner & Admin). */
 class ShippingController extends Controller
@@ -16,6 +18,24 @@ class ShippingController extends Controller
     {
         try {
             return response()->json(['rates' => $shipping->rates($order)]);
+        } catch (BiteshipException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /** Cek ongkir dari form Order baru: order belum ada, jadi pembeli dan kitab dikirim langsung. */
+    public function quote(Request $request, ShippingService $shipping): JsonResponse
+    {
+        $data = $request->validate([
+            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->whereNull('deleted_at')],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.qty' => ['required', 'integer', 'min:1', 'max:10000'],
+            'items.*.weight_grams' => ['nullable', 'integer', 'min:1', 'max:50000'],
+        ]);
+
+        try {
+            return response()->json(['rates' => $shipping->quote(Customer::findOrFail($data['customer_id']), $data['items'])]);
         } catch (BiteshipException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

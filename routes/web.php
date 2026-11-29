@@ -78,6 +78,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('orders/{order}/paid', [OrderController::class, 'markPaid'])->name('orders.paid');
         Route::post('orders/{order}/label', [OrderController::class, 'uploadLabel'])->name('orders.label.upload');
         Route::get('orders/{order}/invoice', [OrderController::class, 'invoice'])->name('orders.invoice');
+        Route::post('orders/shipping/quote', [ShippingController::class, 'quote'])->middleware('throttle:20,1')->name('orders.shipping.quote');
         Route::post('orders/{order}/shipping/rates', [ShippingController::class, 'rates'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.rates');
         Route::post('orders/{order}/shipping', [ShippingController::class, 'book'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.book');
 

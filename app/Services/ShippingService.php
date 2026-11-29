@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Enums\OrderStatus;
+use App\Models\Customer;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Support\Audit;
@@ -54,14 +56,67 @@ class ShippingService
         return (int) $postal;
     }
 
-    private function destinationPostal(Order $order): int
+    private function destinationPostal(Customer $customer): int
     {
-        $postal = preg_replace('/\D/', '', (string) $order->customer->kode_pos);
+        $postal = preg_replace('/\D/', '', (string) $customer->kode_pos);
         if ($postal === '') {
-            throw new BiteshipException("Kode pos {$order->customer->name} belum diisi. Lengkapi dulu di menu Customer.");
+            throw new BiteshipException("Kode pos {$customer->name} belum diisi. Lengkapi dulu di menu Customer.");
         }
 
         return (int) $postal;
+    }
+
+    /** @return list<array<string, mixed>> opsi kurir yang sudah dirapikan, termurah dulu */
+    private function fetchRates(int $destinationPostal, array $items): array
+    {
+        $pricing = $this->api->rates([
+            'origin_postal_code' => $this->originPostal(),
+            'destination_postal_code' => $destinationPostal,
+            'couriers' => Biteship::setting('biteship_couriers') ?: self::DEFAULT_COURIERS,
+            'items' => $items,
+        ]);
+
+        $out = array_map(fn ($p) => [
+            'company' => $p['courier_code'] ?? $p['company'] ?? '',
+            'courier_name' => $p['courier_name'] ?? '',
+            'type' => $p['courier_service_code'] ?? $p['type'] ?? '',
+            'service_name' => $p['courier_service_name'] ?? '',
+            'duration' => $p['duration'] ?? '',
+            'price' => (int) ($p['price'] ?? 0),
+        ], $pricing);
+        usort($out, fn ($a, $b) => $a['price'] <=> $b['price']);
+
+        return $out;
+    }
+
+    /**
+     * Cek ongkir untuk order yang BELUM dibuat (dari form Order baru).
+     *
+     * @param  list<array{product_id:int, qty:int, weight_grams?:int|null}>  $lines
+     * @return list<array<string, mixed>>
+     */
+    public function quote(Customer $customer, array $lines): array
+    {
+        $this->ensureConfigured();
+        $postal = $this->destinationPostal($customer);
+
+        $products = Product::whereIn('id', array_column($lines, 'product_id'))->get()->keyBy('id');
+        $items = [];
+        foreach ($lines as $l) {
+            $p = $products[$l['product_id']] ?? null;
+            if (! $p) {
+                throw new BiteshipException('Ada kitab yang tidak ditemukan. Muat ulang halaman lalu coba lagi.');
+            }
+            // Berat dari master; bila belum ada, pakai berat yang diisi di form order.
+            $weight = (int) ($p->weight_grams ?: ($l['weight_grams'] ?? 0));
+            if ($weight < 1) {
+                throw new BiteshipException("Berat kitab \"{$p->title_latin}\" belum diisi.");
+            }
+            $price = $customer->type === 'reseller' ? $p->price_reseller : $p->price_regular;
+            $items[] = ['name' => $p->title_latin, 'value' => (int) $price, 'quantity' => (int) $l['qty'], 'weight' => $weight];
+        }
+
+        return $this->fetchRates($postal, $items);
     }
 
     private function ensureConfigured(): void
@@ -78,24 +133,7 @@ class ShippingService
         $this->ensureConfigured();
         $order->loadMissing('customer');
 
-        $pricing = $this->api->rates([
-            'origin_postal_code' => $this->originPostal(),
-            'destination_postal_code' => $this->destinationPostal($order),
-            'couriers' => Biteship::setting('biteship_couriers') ?: self::DEFAULT_COURIERS,
-            'items' => $this->items($order),
-        ]);
-
-        $out = array_map(fn ($p) => [
-            'company' => $p['courier_code'] ?? $p['company'] ?? '',
-            'courier_name' => $p['courier_name'] ?? '',
-            'type' => $p['courier_service_code'] ?? $p['type'] ?? '',
-            'service_name' => $p['courier_service_name'] ?? '',
-            'duration' => $p['duration'] ?? '',
-            'price' => (int) ($p['price'] ?? 0),
-        ], $pricing);
-        usort($out, fn ($a, $b) => $a['price'] <=> $b['price']);
-
-        return $out;
+        return $this->fetchRates($this->destinationPostal($order->customer), $this->items($order));
     }
 
     public function book(Order $order, string $company, string $type, User $user): Shipment
@@ -127,7 +165,7 @@ class ShippingService
             'destination_contact_name' => $c->name,
             'destination_contact_phone' => $c->phone,
             'destination_address' => $address,
-            'destination_postal_code' => $this->destinationPostal($order),
+            'destination_postal_code' => $this->destinationPostal($c),
             'courier_company' => $company,
             'courier_type' => $type,
             'delivery_type' => 'now',
