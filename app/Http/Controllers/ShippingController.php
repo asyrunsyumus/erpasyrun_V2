@@ -11,7 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** Cek ongkir dan booking pengiriman Biteship dari halaman order (Owner & Admin). */
+/** Cek ongkir, booking, resi, dan pembatalan pengiriman dari halaman order (Owner & Admin). */
 class ShippingController extends Controller
 {
     public function rates(Order $order, ShippingService $shipping): JsonResponse
@@ -44,8 +44,8 @@ class ShippingController extends Controller
     public function book(Request $request, Order $order, ShippingService $shipping): RedirectResponse
     {
         $data = $request->validate([
-            'courier_company' => ['required', 'string', 'max:40', 'regex:/^[a-z0-9_\-]+$/i'],
-            'courier_type' => ['required', 'string', 'max:40', 'regex:/^[a-z0-9_\-]+$/i'],
+            'courier_company' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_.:\-]+$/'],
+            'courier_type' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9_.:\-]+$/'],
         ]);
 
         try {
@@ -54,6 +54,33 @@ class ShippingController extends Controller
             return back()->withErrors(['shipping' => $e->getMessage()]);
         }
 
-        return back()->with('success', 'Pengiriman dibooking.'.($s->waybill_id ? " Nomor resi: {$s->waybill_id}." : ' Nomor resi menyusul dari kurir.').($s->is_test ? ' (mode uji coba)' : ''));
+        return back()->with('success', 'Pengiriman dibooking.'
+            .($s->waybill_id ? " Nomor resi: {$s->waybill_id}." : ' Nomor resi menyusul dari kurir; klik "Ambil resi" beberapa saat lagi.')
+            .($s->is_test ? ' (mode uji coba)' : ''));
+    }
+
+    /** Tombol "Ambil resi / Perbarui status". */
+    public function refresh(Request $request, Order $order, ShippingService $shipping): RedirectResponse
+    {
+        try {
+            $s = $shipping->refresh($order, $request->user());
+        } catch (BiteshipException $e) {
+            return back()->withErrors(['shipping' => $e->getMessage()]);
+        }
+
+        return back()->with('success', $s->waybill_id ? "Diperbarui. Nomor resi: {$s->waybill_id}." : 'Nomor resi belum tersedia dari kurir. Coba lagi sebentar lagi.');
+    }
+
+    public function cancel(Request $request, Order $order, ShippingService $shipping): RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:200']], ['reason.required' => 'Tulis alasan pembatalan pengiriman.']);
+
+        try {
+            $shipping->cancel($order, $data['reason'], $request->user());
+        } catch (BiteshipException $e) {
+            return back()->withErrors(['shipping' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Pengiriman dibatalkan. Anda bisa membooking ulang dengan kurir lain.');
     }
 }

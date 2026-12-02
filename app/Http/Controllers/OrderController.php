@@ -62,7 +62,7 @@ class OrderController extends Controller
 
     public function create(): Response
     {
-        return Inertia::render('orders/create', ['shipping_enabled' => app(\App\Services\Biteship::class)->configured()]);
+        return Inertia::render('orders/create', ['shipping_enabled' => app(\App\Services\ShippingService::class)->enabled()]);
     }
 
     /** Pencarian customer untuk form order. */
@@ -152,20 +152,27 @@ class OrderController extends Controller
             $cost = ['cogs' => $cogs, 'profit' => $net - $cogs, 'margin' => $net > 0 ? round(($net - $cogs) / $net * 100) : 0];
         }
 
-        $shipment = \App\Models\Shipment::where('order_id', $order->id)->first();
         $shipping = app(\App\Services\ShippingService::class);
+        $shipment = $shipping->latestShipment($order);
+        $active = $shipment && ! in_array($shipment->status, \App\Services\ShippingService::CANCELED, true);
+        $driver = $shipping->driver($shipment?->provider);
 
         return Inertia::render('orders/show', [
             'shipment' => $shipment ? [
+                'provider' => $driver->label(),
                 'courier' => strtoupper($shipment->courier_company),
                 'service' => $shipment->service_name,
                 'price' => $shipment->price,
                 'waybill_id' => $shipment->waybill_id,
                 'status' => $shipment->status,
                 'is_test' => $shipment->is_test,
+                'active' => $active,
+                'can_cancel' => $active && $driver->supportsCancel(),
+                'can_refresh' => $active && $driver->key() === 'everpro' && ! in_array($current, [OrderStatus::Selesai], true),
             ] : null,
             'shipping_can' => [
-                'enabled' => app(\App\Services\Biteship::class)->configured(),
+                'enabled' => $shipping->enabled(),
+                'provider' => $shipping->driver()->label(),
                 'quote' => $shipping->canQuote($order),
                 'book' => $shipping->canBook($order),
             ],

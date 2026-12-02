@@ -4,39 +4,78 @@ namespace App\Http\Controllers;
 
 use App\Services\Biteship;
 use App\Services\BiteshipException;
+use App\Services\Shipping\EverproClient;
+use App\Services\ShippingService;
 use App\Support\Audit;
+use App\Support\Settings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** Pengaturan Biteship (hanya Owner). API key tidak pernah dikirim balik ke browser. */
+/** Pengaturan pengiriman (hanya Owner): saklar penyedia, Biteship, dan Everpro. Kunci tidak pernah dikirim balik ke browser. */
 class ShippingSettingsController extends Controller
 {
-    private const KEYS = ['biteship_origin_name', 'biteship_origin_phone', 'biteship_origin_address', 'biteship_origin_postal_code', 'biteship_couriers'];
+    private const BITESHIP_KEYS = ['biteship_origin_name', 'biteship_origin_phone', 'biteship_origin_address', 'biteship_origin_postal_code', 'biteship_couriers'];
 
     /** @return array<string, mixed> data untuk halaman pengaturan */
-    public static function values(Biteship $api): array
+    public static function values(Biteship $api, EverproClient $ev): array
     {
+        $bs = fn (string $k) => Settings::get('biteship_'.$k, '') ?? '';
+        // Everpro memakai data asal yang sama dengan Biteship sampai Owner mengisinya sendiri.
+        $evOr = fn (string $k) => Settings::get('everpro_'.$k) ?? ($bs($k) ?: '');
+
         return [
+            'provider' => Settings::get('shipping_provider', 'biteship') === 'everpro' ? 'everpro' : 'biteship',
             'has_key' => $api->configured(),
             'mode' => $api->configured() ? ($api->isTest() ? 'uji coba' : 'produksi') : null,
-            'origin_name' => Biteship::setting('biteship_origin_name') ?? '',
-            'origin_phone' => Biteship::setting('biteship_origin_phone') ?? '',
-            'origin_address' => Biteship::setting('biteship_origin_address') ?? '',
-            'origin_postal_code' => Biteship::setting('biteship_origin_postal_code') ?? '',
-            'couriers' => Biteship::setting('biteship_couriers') ?: \App\Services\ShippingService::DEFAULT_COURIERS,
-            'webhook_secret' => Biteship::setting('biteship_webhook_secret') ?? '',
+            'origin_name' => $bs('origin_name'),
+            'origin_phone' => $bs('origin_phone'),
+            'origin_address' => $bs('origin_address'),
+            'origin_postal_code' => $bs('origin_postal_code'),
+            'couriers' => Settings::get('biteship_couriers') ?: ShippingService::DEFAULT_COURIERS,
+            'webhook_secret' => Settings::get('biteship_webhook_secret', '') ?? '',
             'webhook_url' => url('/webhooks/biteship'),
+            'everpro' => [
+                'configured' => $ev->configured(),
+                'has_callback_key' => Settings::secret('everpro_callback_key') !== null,
+                'env' => Settings::get('everpro_env', 'sandbox'),
+                'mode' => $ev->configured() ? ($ev->isTest() ? 'sandbox' : 'produksi') : null,
+                'production_url' => Settings::get('everpro_production_url', '') ?? '',
+                'origin_name' => $evOr('origin_name'),
+                'origin_phone' => $evOr('origin_phone'),
+                'origin_address' => $evOr('origin_address'),
+                'origin_postal_code' => $evOr('origin_postal_code'),
+                'origin_sub_district' => Settings::get('everpro_origin_sub_district', '') ?? '',
+                'pkg_length' => (int) Settings::get('everpro_pkg_length', '25'),
+                'pkg_width' => (int) Settings::get('everpro_pkg_width', '18'),
+                'pkg_height' => (int) Settings::get('everpro_pkg_height', '5'),
+                'package_type_id' => (int) Settings::get('everpro_package_type_id', '1'),
+                'couriers' => Settings::get('everpro_couriers', '') ?? '',
+                'callback_url' => url('/webhooks/everpro'),
+            ],
         ];
     }
+
+    /** Saklar penyedia aktif. Kembali ke Biteship selalu boleh selama Biteship masih terisi. */
+    public function provider(Request $request, ShippingService $shipping): RedirectResponse
+    {
+        $d = $request->validate(['provider' => ['required', 'in:biteship,everpro']]);
+        if (! $shipping->driver($d['provider'])->configured()) {
+            return back()->withErrors(['provider' => $shipping->driver($d['provider'])->label().' belum diisi kuncinya, jadi belum bisa dijadikan penyedia aktif.']);
+        }
+        Settings::put('shipping_provider', $d['provider']);
+        Audit::log('settings.shipping_provider', null, null, ['provider' => $d['provider']]);
+
+        return back()->with('success', 'Penyedia pengiriman aktif: '.$shipping->driver($d['provider'])->label().'. Pengiriman yang sudah dibooking tetap lewat penyedianya masing-masing.');
+    }
+
+    // ------------------------------------------------------------ Biteship
 
     public function update(Request $request): RedirectResponse
     {
         // Kode kurir: huruf kecil, tanpa spasi ("SiCepat, JNE" → "sicepat,jne").
         if ($request->has('couriers')) {
-            $request->merge(['couriers' => collect(explode(',', (string) $request->input('couriers')))
-                ->map(fn ($c) => strtolower(preg_replace('/\s+/', '', $c)))->filter()->unique()->implode(',')]);
+            $request->merge(['couriers' => $this->normaliseCodes((string) $request->input('couriers'))]);
         }
 
         $d = $request->validate([
@@ -52,17 +91,16 @@ class ShippingSettingsController extends Controller
             'couriers.regex' => 'Isi dengan kode kurir yang dipisah koma, mis. jne,sicepat. Klik Tes koneksi untuk melihat kode yang tersedia.',
         ]);
 
-        foreach (self::KEYS as $k) {
-            $field = Str::after($k, 'biteship_');
-            DB::table('settings')->updateOrInsert(['key' => $k], ['value' => $d[$field] ?? null, 'updated_at' => now(), 'created_at' => now()]);
+        foreach (self::BITESHIP_KEYS as $k) {
+            Settings::put($k, $d[Str::after($k, 'biteship_')] ?? null);
         }
         // Key kosong = pertahankan yang tersimpan.
         if (! empty($d['api_key'])) {
             Biteship::saveKey($d['api_key']);
         }
         // Rahasia webhook dibuat sekali, otomatis.
-        if (! Biteship::setting('biteship_webhook_secret')) {
-            DB::table('settings')->updateOrInsert(['key' => 'biteship_webhook_secret'], ['value' => Str::random(40), 'updated_at' => now(), 'created_at' => now()]);
+        if (! Settings::get('biteship_webhook_secret')) {
+            Settings::put('biteship_webhook_secret', Str::random(40));
         }
         Audit::log('settings.biteship', null, null, ['key_changed' => ! empty($d['api_key'])] + collect($d)->except('api_key')->all());
 
@@ -79,12 +117,70 @@ class ShippingSettingsController extends Controller
         $codes = collect($couriers)->pluck('courier_code')->filter()->unique()->values();
         $n = count($couriers);
 
-        return back()->with('success', "Terhubung ke Biteship (mode {$this->mode($api)}). {$n} kurir tersedia di akun."
+        return back()->with('success', "Terhubung ke Biteship (mode ".($api->isTest() ? 'uji coba' : 'produksi')."). {$n} kurir tersedia di akun."
             .($codes->isNotEmpty() ? ' Kode kurir: '.$codes->implode(', ').'.' : ''));
     }
 
-    private function mode(Biteship $api): string
+    // ------------------------------------------------------------ Everpro
+
+    public function updateEverpro(Request $request): RedirectResponse
     {
-        return $api->isTest() ? 'uji coba' : 'produksi';
+        if ($request->has('couriers')) {
+            $request->merge(['couriers' => $this->normaliseCodes((string) $request->input('couriers'))]);
+        }
+
+        $d = $request->validate([
+            'client_key' => ['nullable', 'string', 'max:400'],
+            'client_secret' => ['nullable', 'string', 'max:400'],
+            'callback_key' => ['nullable', 'string', 'max:400'],
+            'env' => ['required', 'in:sandbox,production'],
+            'production_url' => ['nullable', 'required_if:env,production', 'url', 'max:200', 'regex:#^https://#i'],
+            'origin_name' => ['nullable', 'string', 'max:120'],
+            'origin_phone' => ['nullable', 'string', 'max:40'],
+            'origin_address' => ['nullable', 'string', 'max:500'],
+            'origin_postal_code' => ['nullable', 'digits:5'],
+            'origin_sub_district' => ['nullable', 'string', 'max:120'],
+            'pkg_length' => ['required', 'integer', 'min:1', 'max:200'],
+            'pkg_width' => ['required', 'integer', 'min:1', 'max:200'],
+            'pkg_height' => ['required', 'integer', 'min:1', 'max:200'],
+            'package_type_id' => ['required', 'integer', 'min:1', 'max:7'],
+            'couriers' => ['nullable', 'string', 'max:200', 'regex:/^[a-z0-9_,\-]*$/'],
+        ], [
+            'origin_postal_code.digits' => 'Kode pos harus 5 angka.',
+            'production_url.required_if' => 'Isi alamat API produksi dari email Everpro, atau pilih mode sandbox.',
+            'production_url.regex' => 'Alamat API produksi harus diawali https://',
+            'couriers.regex' => 'Isi dengan kode logistik yang dipisah koma, atau kosongkan untuk semua kurir.',
+        ]);
+
+        foreach (['env', 'production_url', 'origin_name', 'origin_phone', 'origin_address', 'origin_postal_code', 'origin_sub_district', 'pkg_length', 'pkg_width', 'pkg_height', 'package_type_id', 'couriers'] as $k) {
+            Settings::put('everpro_'.$k, isset($d[$k]) ? (string) $d[$k] : null);
+        }
+        // Rahasia kosong = pertahankan yang tersimpan.
+        foreach (['client_key', 'client_secret', 'callback_key'] as $k) {
+            if (! empty($d[$k])) {
+                Settings::putSecret('everpro_'.$k, trim($d[$k]));
+            }
+        }
+        Audit::log('settings.everpro', null, null, ['secrets_changed' => array_values(array_filter(['client_key', 'client_secret', 'callback_key'], fn ($k) => ! empty($d[$k])))] + collect($d)->except(['client_key', 'client_secret', 'callback_key'])->all());
+
+        return back()->with('success', 'Pengaturan Everpro disimpan.');
+    }
+
+    /** Tes koneksi Everpro: meminta token lalu membaca saldo. */
+    public function testEverpro(EverproClient $api): RedirectResponse
+    {
+        try {
+            $b = $api->balance();
+        } catch (BiteshipException $e) {
+            return back()->withErrors(['everpro' => $e->getMessage()]);
+        }
+        $cash = isset($b['cash']) ? ' Saldo: Rp '.number_format((float) $b['cash'], 0, ',', '.').'.' : '';
+
+        return back()->with('success', 'Terhubung ke Everpro (mode '.($api->isTest() ? 'sandbox' : 'produksi').').'.$cash);
+    }
+
+    private function normaliseCodes(string $raw): string
+    {
+        return collect(explode(',', $raw))->map(fn ($c) => strtolower(preg_replace('/\s+/', '', $c)))->filter()->unique()->implode(',');
     }
 }

@@ -1,6 +1,7 @@
 import { Btn, Field, inputCls, PageHeader } from '@/components/erp';
 import ErpLayout from '@/layouts/erp-layout';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 
 /**
  * Unduh cadangan: form HTML biasa (bukan Inertia) agar browser menerima file.
@@ -30,7 +31,28 @@ function BackupCard() {
     );
 }
 
+interface EverproValues {
+    configured: boolean;
+    has_callback_key: boolean;
+    env: 'sandbox' | 'production';
+    mode: string | null;
+    production_url: string;
+    origin_name: string;
+    origin_phone: string;
+    origin_address: string;
+    origin_postal_code: string;
+    origin_sub_district: string;
+    pkg_length: number;
+    pkg_width: number;
+    pkg_height: number;
+    package_type_id: number;
+    couriers: string;
+    callback_url: string;
+}
+
 interface ShippingValues {
+    provider: 'biteship' | 'everpro';
+    everpro: EverproValues;
     has_key: boolean;
     mode: string | null;
     origin_name: string;
@@ -40,6 +62,162 @@ interface ShippingValues {
     couriers: string;
     webhook_secret: string;
     webhook_url: string;
+}
+
+/** Saklar penyedia pengiriman aktif. Mengembalikan ke penyedia lama cukup memilih dan menyimpan, tanpa deploy. */
+function ProviderCard({ s }: { s: ShippingValues }) {
+    const { errors } = usePage().props as unknown as { errors: Record<string, string> };
+    const [value, setValue] = useState<'biteship' | 'everpro'>(s.provider);
+    const opts = [
+        { key: 'biteship' as const, name: 'Biteship', ready: s.has_key },
+        { key: 'everpro' as const, name: 'Everpro', ready: s.everpro.configured },
+    ];
+    return (
+        <section className="card mt-4 grid max-w-2xl gap-4">
+            <div>
+                <h2 className="text-lg font-semibold">Penyedia pengiriman aktif</h2>
+                <p className="text-ink-2 mt-1 text-sm">Dipakai untuk cek ongkir dan booking berikutnya. Pengiriman yang sudah dibooking tetap lewat penyedianya semula, jadi aman untuk berganti atau kembali.</p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+                {opts.map((o) => (
+                    <label key={o.key} className={'flex cursor-pointer items-center gap-3 rounded-xl border p-3 ' + (value === o.key ? 'border-brand bg-brand-soft' : 'border-line hover:border-ink-3')}>
+                        <input type="radio" name="provider" className="accent-[var(--brand)]" checked={value === o.key} onChange={() => setValue(o.key)} />
+                        <span className="min-w-0 flex-1">
+                            <b className="block font-medium">{o.name}</b>
+                            <small className={o.ready ? 'text-ok' : 'text-warn'}>{o.ready ? 'Kunci sudah diisi' : 'Belum diisi'}</small>
+                        </span>
+                    </label>
+                ))}
+            </div>
+            {errors.provider && <p className="text-bad text-[13px]">{errors.provider}</p>}
+            <div className="flex justify-end">
+                <Btn variant="primary" disabled={value === s.provider} onClick={() => router.put('/shop-settings/shipping/provider', { provider: value }, { preserveScroll: true })}>
+                    Simpan pilihan
+                </Btn>
+            </div>
+        </section>
+    );
+}
+
+/** Pengaturan Everpro. Client Key, Client Secret, dan Callback Key hanya bisa diketik/tempel Owner di sini; tidak pernah ditampilkan kembali. */
+function EverproCard({ s }: { s: EverproValues }) {
+    const { errors } = usePage().props as unknown as { errors: Record<string, string> };
+    const form = useForm({
+        client_key: '',
+        client_secret: '',
+        callback_key: '',
+        env: s.env,
+        production_url: s.production_url,
+        origin_name: s.origin_name,
+        origin_phone: s.origin_phone,
+        origin_address: s.origin_address,
+        origin_postal_code: s.origin_postal_code,
+        origin_sub_district: s.origin_sub_district,
+        pkg_length: s.pkg_length,
+        pkg_width: s.pkg_width,
+        pkg_height: s.pkg_height,
+        package_type_id: s.package_type_id,
+        couriers: s.couriers,
+    });
+    const secretHint = (has: boolean) => (has ? 'Sudah tersimpan (terenkripsi). Kosongkan bila tidak ingin mengganti.' : 'Dari email Everpro.');
+    const num = (k: 'pkg_length' | 'pkg_width' | 'pkg_height') => (e: React.ChangeEvent<HTMLInputElement>) => form.setData(k, Number(e.target.value.replace(/\D/g, '')) || 0);
+    return (
+        <section className="card mt-4 grid max-w-2xl gap-5">
+            <div>
+                <h2 className="text-lg font-semibold">Pengiriman (Everpro)</h2>
+                <p className="text-ink-2 mt-1 text-sm">Cek ongkir, booking, resi PDF otomatis, dan status lewat callback.</p>
+                <p className="mt-2 text-sm">
+                    Status: {s.configured ? <b className="text-ok font-medium">Aktif (mode {s.mode})</b> : <b className="text-warn font-medium">Belum diaktifkan</b>}
+                </p>
+            </div>
+            <form
+                className="grid gap-4"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    form.put('/shop-settings/shipping/everpro', { preserveScroll: true, onSuccess: () => form.setData((d) => ({ ...d, client_key: '', client_secret: '', callback_key: '' })) });
+                }}
+            >
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Client Key" error={form.errors.client_key} hint={secretHint(s.configured)}>
+                        <input type="password" autoComplete="off" className={inputCls} value={form.data.client_key} onChange={(e) => form.setData('client_key', e.target.value.trim())} placeholder={s.configured ? '••••••••••••' : ''} />
+                    </Field>
+                    <Field label="Client Secret" error={form.errors.client_secret} hint={secretHint(s.configured)}>
+                        <input type="password" autoComplete="off" className={inputCls} value={form.data.client_secret} onChange={(e) => form.setData('client_secret', e.target.value.trim())} placeholder={s.configured ? '••••••••••••' : ''} />
+                    </Field>
+                </div>
+                <Field label="Callback Key (x-everpro-key)" error={form.errors.callback_key} hint={secretHint(s.has_callback_key)}>
+                    <input type="password" autoComplete="off" className={inputCls} value={form.data.callback_key} onChange={(e) => form.setData('callback_key', e.target.value.trim())} placeholder={s.has_callback_key ? '••••••••••••' : ''} />
+                </Field>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Mode" error={form.errors.env} hint="Mulai dari sandbox. Pindah ke produksi hanya setelah uji coba berhasil.">
+                        <select className={inputCls} value={form.data.env} onChange={(e) => form.setData('env', e.target.value as 'sandbox' | 'production')}>
+                            <option value="sandbox">Sandbox (uji coba)</option>
+                            <option value="production">Produksi</option>
+                        </select>
+                    </Field>
+                    {form.data.env === 'production' && (
+                        <Field label="Alamat API produksi" error={form.errors.production_url} hint="Dari email Everpro.">
+                            <input className={inputCls} inputMode="url" placeholder="https://…" value={form.data.production_url} onChange={(e) => form.setData('production_url', e.target.value.trim())} />
+                        </Field>
+                    )}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Nama pengirim" error={form.errors.origin_name}>
+                        <input className={inputCls} value={form.data.origin_name} onChange={(e) => form.setData('origin_name', e.target.value)} />
+                    </Field>
+                    <Field label="Telepon pengirim" error={form.errors.origin_phone}>
+                        <input className={inputCls} inputMode="tel" value={form.data.origin_phone} onChange={(e) => form.setData('origin_phone', e.target.value)} />
+                    </Field>
+                </div>
+                <Field label="Alamat gudang (asal pengiriman)" error={form.errors.origin_address}>
+                    <textarea className={inputCls + ' h-20 py-2'} value={form.data.origin_address} onChange={(e) => form.setData('origin_address', e.target.value)} />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Kode pos asal" error={form.errors.origin_postal_code}>
+                        <input className={inputCls + ' num'} inputMode="numeric" maxLength={5} value={form.data.origin_postal_code} onChange={(e) => form.setData('origin_postal_code', e.target.value.replace(/\D/g, ''))} />
+                    </Field>
+                    <Field label="Kelurahan asal" error={form.errors.origin_sub_district} hint="Wajib untuk Everpro.">
+                        <input className={inputCls} value={form.data.origin_sub_district} onChange={(e) => form.setData('origin_sub_district', e.target.value)} />
+                    </Field>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                    <Field label="Panjang paket (cm)" error={form.errors.pkg_length}>
+                        <input className={inputCls + ' num'} inputMode="numeric" value={form.data.pkg_length} onChange={num('pkg_length')} />
+                    </Field>
+                    <Field label="Lebar (cm)" error={form.errors.pkg_width}>
+                        <input className={inputCls + ' num'} inputMode="numeric" value={form.data.pkg_width} onChange={num('pkg_width')} />
+                    </Field>
+                    <Field label="Tinggi (cm)" error={form.errors.pkg_height}>
+                        <input className={inputCls + ' num'} inputMode="numeric" value={form.data.pkg_height} onChange={num('pkg_height')} />
+                    </Field>
+                </div>
+                <p className="text-ink-3 -mt-2 text-[12.5px]">Ukuran bawaan satu paket buku. Kurir bisa menagih selisih bila ukuran sebenarnya lebih besar.</p>
+                <Field label="Kode logistik yang dicek (opsional)" error={form.errors.couriers} hint="Dipisah koma. Kosongkan untuk semua kurir yang tersedia.">
+                    <input className={inputCls} value={form.data.couriers} onChange={(e) => form.setData('couriers', e.target.value)} />
+                </Field>
+
+                {errors.everpro && <p className="text-bad text-[13px]">{errors.everpro}</p>}
+                <div className="flex flex-wrap justify-end gap-2">
+                    <Btn type="button" disabled={!s.configured} onClick={() => router.post('/shop-settings/shipping/everpro/test', {}, { preserveScroll: true })}>
+                        Tes koneksi
+                    </Btn>
+                    <Btn variant="primary" disabled={form.processing || !form.isDirty}>
+                        Simpan
+                    </Btn>
+                </div>
+            </form>
+
+            <div className="bg-soft rounded-xl p-4 text-sm">
+                <p className="font-medium">Callback Everpro</p>
+                <p className="text-ink-2 mt-1">Di dashboard Everpro, menu Pengaturan &gt; Konfigurasi, isi URL callback:</p>
+                <p className="num mt-2 break-all select-all">{s.callback_url}</p>
+                <p className="text-ink-3 mt-2 text-[12.5px]">Pengamannya header x-everpro-key, memakai Callback Key di atas.</p>
+            </div>
+        </section>
+    );
 }
 
 /** Pengaturan Biteship. API key hanya bisa diketik/tempel Owner di sini; tidak pernah ditampilkan kembali. */
@@ -161,7 +339,9 @@ export default function ShopSettings({ values, shipping }: { values: { shop_phon
                 </div>
             </form>
 
+            <ProviderCard s={shipping} />
             <BiteshipCard s={shipping} />
+            <EverproCard s={shipping.everpro} />
 
             <BackupCard />
         </ErpLayout>

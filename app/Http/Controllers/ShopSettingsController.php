@@ -18,7 +18,7 @@ class ShopSettingsController extends Controller
     {
         return Inertia::render('shop-settings', [
             'values' => collect(self::KEYS)->mapWithKeys(fn ($k) => [$k => DB::table('settings')->where('key', $k)->value('value') ?? '']),
-            'shipping' => ShippingSettingsController::values(app(\App\Services\Biteship::class)),
+            'shipping' => ShippingSettingsController::values(app(\App\Services\Biteship::class), app(\App\Services\Shipping\EverproClient::class)),
         ]);
     }
 

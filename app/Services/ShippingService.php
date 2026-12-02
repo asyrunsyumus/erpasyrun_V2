@@ -8,20 +8,63 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\Shipment;
 use App\Models\User;
+use App\Services\Shipping\BiteshipDriver;
+use App\Services\Shipping\EverproDriver;
+use App\Services\Shipping\ShippingDriver;
 use App\Support\Audit;
+use App\Support\Settings;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
-/** Cek ongkir dan booking pengiriman Biteship untuk satu pesanan. */
+/**
+ * Cek ongkir, booking, pembatalan, dan resi untuk satu pesanan. Penyedia aktif (Biteship atau Everpro)
+ * dipilih Owner di pengaturan; pengiriman lama tetap dilayani penyedianya masing-masing.
+ */
 class ShippingService
 {
-    public const DEFAULT_COURIERS = 'jne,sicepat,anteraja,jnt';
+    public const DEFAULT_COURIERS = BiteshipDriver::DEFAULT_COURIERS;
 
-    public function __construct(private Biteship $api) {}
+    /** Status "dibatalkan" dari berbagai penyedia; pengiriman seperti ini tidak lagi dianggap aktif. */
+    public const CANCELED = ['CANCELED', 'CANCELLED', 'canceled', 'cancelled'];
 
-    /** Bisa cek ongkir selama pesanan masih aktif. */
+    public function __construct(private BiteshipDriver $biteship, private EverproDriver $everpro) {}
+
+    // ---------------------------------------------------------------- penyedia
+
+    public function activeKey(): string
+    {
+        return Settings::get('shipping_provider', 'biteship') === 'everpro' ? 'everpro' : 'biteship';
+    }
+
+    public function driver(?string $key = null): ShippingDriver
+    {
+        return ($key ?? $this->activeKey()) === 'everpro' ? $this->everpro : $this->biteship;
+    }
+
+    public function enabled(): bool
+    {
+        return $this->driver()->configured();
+    }
+
+    // ---------------------------------------------------------------- aturan
+
+    public function activeShipment(Order $order): ?Shipment
+    {
+        return Shipment::where('order_id', $order->id)->whereNotIn('status', self::CANCELED)->latest('id')->first();
+    }
+
+    /** Pengiriman terakhir (termasuk yang dibatalkan), untuk ditampilkan di halaman order. */
+    public function latestShipment(Order $order): ?Shipment
+    {
+        return Shipment::where('order_id', $order->id)->latest('id')->first();
+    }
+
+    /** Bisa cek ongkir selama pesanan masih aktif dan belum punya pengiriman aktif. */
     public function canQuote(Order $order): bool
     {
         return ! in_array($order->status, [OrderStatus::Dibatalkan, OrderStatus::MenungguPembatalan, OrderStatus::Selesai], true)
-            && ! Shipment::where('order_id', $order->id)->exists();
+            && $this->activeShipment($order) === null;
     }
 
     /** Booking hanya saat barang siap dipacking dan sudah lunas, agar kurir tidak datang terlalu cepat. */
@@ -30,63 +73,56 @@ class ShippingService
         return $this->canQuote($order) && $order->status === OrderStatus::SiapPacking && $order->payment_status === 'paid';
     }
 
-    /** @return list<array{name:string, value:int, quantity:int, weight:int}> */
-    private function items(Order $order): array
+    private function ensureConfigured(): ShippingDriver
     {
-        $order->loadMissing('items.product');
+        $d = $this->driver();
+        if (! $d->configured()) {
+            throw new BiteshipException("{$d->label()} belum diaktifkan. Owner perlu mengisi kuncinya di Toko & Invoice.");
+        }
+
+        return $d;
+    }
+
+    // ---------------------------------------------------------------- konteks
+
+    /** @return array<string, mixed> */
+    private function destination(Customer $c): array
+    {
+        return [
+            'name' => $c->name,
+            'phone' => (string) $c->phone,
+            'address' => trim(implode(', ', array_filter([$c->address, $c->kelurahan, $c->kecamatan, $c->city, $c->kode_pos]))),
+            'kelurahan' => $c->kelurahan,
+            'kecamatan' => $c->kecamatan,
+            'city' => $c->city,
+            'postal_code' => $c->kode_pos,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function contextForOrder(Order $order): array
+    {
+        $order->loadMissing('customer', 'items.product');
         $items = [];
         foreach ($order->items as $i) {
             $weight = (int) $i->product->weight_grams;
             if ($weight < 1) {
                 throw new BiteshipException("Berat kitab \"{$i->product->title_latin}\" belum diisi. Lengkapi dulu di menu Produk.");
             }
-            $items[] = ['name' => $i->product->title_latin, 'value' => (int) $i->unit_price, 'quantity' => (int) $i->qty, 'weight' => $weight];
+            $items[] = ['name' => $i->product->title_latin, 'value' => (int) $i->unit_price, 'quantity' => (int) $i->qty, 'weight_grams' => $weight];
         }
 
-        return $items;
+        return ['reference' => $order->number, 'note' => "Pesanan {$order->number}", 'destination' => $this->destination($order->customer), 'items' => $items];
     }
 
-    private function originPostal(): int
+    // ---------------------------------------------------------------- cek ongkir
+
+    /** @return list<array<string, mixed>> opsi kurir untuk order yang sudah ada, termurah dulu */
+    public function rates(Order $order): array
     {
-        $postal = preg_replace('/\D/', '', (string) Biteship::setting('biteship_origin_postal_code'));
-        if ($postal === '') {
-            throw new BiteshipException('Alamat asal pengiriman belum diisi. Owner mengisinya di Toko & Invoice.');
-        }
+        abort_unless($this->canQuote($order), 409);
 
-        return (int) $postal;
-    }
-
-    private function destinationPostal(Customer $customer): int
-    {
-        $postal = preg_replace('/\D/', '', (string) $customer->kode_pos);
-        if ($postal === '') {
-            throw new BiteshipException("Kode pos {$customer->name} belum diisi. Lengkapi dulu di menu Customer.");
-        }
-
-        return (int) $postal;
-    }
-
-    /** @return list<array<string, mixed>> opsi kurir yang sudah dirapikan, termurah dulu */
-    private function fetchRates(int $destinationPostal, array $items): array
-    {
-        $pricing = $this->api->rates([
-            'origin_postal_code' => $this->originPostal(),
-            'destination_postal_code' => $destinationPostal,
-            'couriers' => Biteship::setting('biteship_couriers') ?: self::DEFAULT_COURIERS,
-            'items' => $items,
-        ]);
-
-        $out = array_map(fn ($p) => [
-            'company' => $p['courier_code'] ?? $p['company'] ?? '',
-            'courier_name' => $p['courier_name'] ?? '',
-            'type' => $p['courier_service_code'] ?? $p['type'] ?? '',
-            'service_name' => $p['courier_service_name'] ?? '',
-            'duration' => $p['duration'] ?? '',
-            'price' => (int) ($p['price'] ?? 0),
-        ], $pricing);
-        usort($out, fn ($a, $b) => $a['price'] <=> $b['price']);
-
-        return $out;
+        return $this->sorted($this->ensureConfigured()->rates($this->contextForOrder($order)));
     }
 
     /**
@@ -97,9 +133,7 @@ class ShippingService
      */
     public function quote(Customer $customer, array $lines): array
     {
-        $this->ensureConfigured();
-        $postal = $this->destinationPostal($customer);
-
+        $driver = $this->ensureConfigured();
         $products = Product::whereIn('id', array_column($lines, 'product_id'))->get()->keyBy('id');
         $items = [];
         foreach ($lines as $l) {
@@ -113,81 +147,115 @@ class ShippingService
                 throw new BiteshipException("Berat kitab \"{$p->title_latin}\" belum diisi.");
             }
             $price = $customer->type === 'reseller' ? $p->price_reseller : $p->price_regular;
-            $items[] = ['name' => $p->title_latin, 'value' => (int) $price, 'quantity' => (int) $l['qty'], 'weight' => $weight];
+            $items[] = ['name' => $p->title_latin, 'value' => (int) $price, 'quantity' => (int) $l['qty'], 'weight_grams' => $weight];
         }
 
-        return $this->fetchRates($postal, $items);
+        return $this->sorted($driver->rates(['reference' => '', 'note' => '', 'destination' => $this->destination($customer), 'items' => $items]));
     }
 
-    private function ensureConfigured(): void
+    /** @param list<array<string, mixed>> $rates */
+    private function sorted(array $rates): array
     {
-        if (! $this->api->configured()) {
-            throw new BiteshipException('Biteship belum diaktifkan. Owner perlu mengisi API key di Toko & Invoice.');
-        }
+        usort($rates, fn ($a, $b) => $a['price'] <=> $b['price']);
+
+        return $rates;
     }
 
-    /** @return list<array<string, mixed>> opsi kurir, termurah dulu */
-    public function rates(Order $order): array
-    {
-        abort_unless($this->canQuote($order), 409);
-        $this->ensureConfigured();
-        $order->loadMissing('customer');
-
-        return $this->fetchRates($this->destinationPostal($order->customer), $this->items($order));
-    }
+    // ---------------------------------------------------------------- booking
 
     public function book(Order $order, string $company, string $type, User $user): Shipment
     {
         abort_unless($this->canBook($order), 409);
-        $this->ensureConfigured();
-        $order->loadMissing('customer');
-        $c = $order->customer;
+        $driver = $this->ensureConfigured();
+        $ctx = $this->contextForOrder($order);
 
-        if (! $c->phone) {
-            throw new BiteshipException("Nomor telepon {$c->name} belum diisi. Kurir butuh nomor penerima.");
+        $d = $ctx['destination'];
+        if (trim($d['phone']) === '') {
+            throw new BiteshipException("Nomor telepon {$d['name']} belum diisi. Kurir butuh nomor penerima.");
         }
-        $address = trim(implode(', ', array_filter([$c->address, $c->kelurahan, $c->kecamatan, $c->city, $c->kode_pos])));
-        if ($address === '') {
-            throw new BiteshipException("Alamat {$c->name} belum diisi.");
-        }
-        $originName = Biteship::setting('biteship_origin_name');
-        $originPhone = Biteship::setting('biteship_origin_phone');
-        $originAddress = Biteship::setting('biteship_origin_address');
-        if (! $originName || ! $originPhone || ! $originAddress) {
-            throw new BiteshipException('Data asal pengiriman belum lengkap. Owner mengisinya di Toko & Invoice.');
+        if (trim($d['address']) === '') {
+            throw new BiteshipException("Alamat {$d['name']} belum diisi.");
         }
 
-        $res = $this->api->createOrder([
-            'origin_contact_name' => $originName,
-            'origin_contact_phone' => $originPhone,
-            'origin_address' => $originAddress,
-            'origin_postal_code' => $this->originPostal(),
-            'destination_contact_name' => $c->name,
-            'destination_contact_phone' => $c->phone,
-            'destination_address' => $address,
-            'destination_postal_code' => $this->destinationPostal($c),
-            'courier_company' => $company,
-            'courier_type' => $type,
-            'delivery_type' => 'now',
-            'reference_id' => $order->number,
-            'order_note' => "Pesanan {$order->number}",
-            'items' => $this->items($order),
-        ]);
+        $r = $driver->book($ctx, $company, $type);
 
         $shipment = Shipment::create([
             'order_id' => $order->id,
-            'courier_company' => $company,
+            'provider' => $driver->key(),
+            'courier_company' => $r['company'] ?? $company,
             'courier_type' => $type,
-            'service_name' => ($res['courier']['company'] ?? $company).' '.($res['courier']['type'] ?? $type),
-            'price' => (int) ($res['price'] ?? 0),
-            'biteship_order_id' => $res['id'] ?? null,
-            'tracking_id' => $res['courier']['tracking_id'] ?? null,
-            'waybill_id' => $res['courier']['waybill_id'] ?? null,
-            'status' => $res['status'] ?? 'confirmed',
-            'is_test' => $this->api->isTest(),
+            'service_name' => $r['service_name'],
+            'price' => $r['price'],
+            'biteship_order_id' => $r['provider_order_id'],
+            'tracking_id' => $r['tracking_id'],
+            'waybill_id' => $r['waybill_id'],
+            'status' => $r['status'],
+            'is_test' => $driver->isTest(),
             'created_by' => $user->id,
         ]);
-        Audit::log('shipping.book', $order, null, ['courier' => $company, 'type' => $type, 'waybill' => $shipment->waybill_id, 'price' => $shipment->price]);
+        Audit::log('shipping.book', $order, null, ['provider' => $driver->key(), 'courier' => $shipment->courier_company, 'type' => $type, 'waybill' => $shipment->waybill_id, 'price' => $shipment->price]);
+
+        $this->attachLabel($shipment, $user);
+
+        return $shipment;
+    }
+
+    // ---------------------------------------------------------------- resi, status, pembatalan
+
+    /**
+     * Ambil resi PDF dari penyedia (bila didukung) dan simpan seperti resi yang diunggah manual,
+     * sehingga Tim Gudang langsung bisa mencetaknya. Tidak melempar error: gagal berarti belum tersedia.
+     */
+    public function attachLabel(Shipment $shipment, ?User $by = null): bool
+    {
+        try {
+            $pdf = $this->driver($shipment->provider)->fetchLabel($shipment);
+        } catch (BiteshipException) {
+            return false;
+        }
+        if (! $pdf) {
+            return false;
+        }
+
+        $path = 'shipping-labels/'.Str::uuid().'.pdf';
+        Storage::disk('local')->put($path, $pdf);
+        $existing = DB::table('shipping_labels')->where('order_id', $shipment->order_id)->first();
+        $row = ['file_path' => $path, 'original_name' => 'resi-'.$shipment->waybill_id.'.pdf', 'uploaded_by' => $by?->id ?? $shipment->created_by, 'updated_at' => now()];
+        if ($existing) {
+            Storage::disk('local')->delete($existing->file_path);
+            DB::table('shipping_labels')->where('id', $existing->id)->update($row);
+        } else {
+            DB::table('shipping_labels')->insert($row + ['order_id' => $shipment->order_id, 'created_at' => now()]);
+        }
+
+        return true;
+    }
+
+    /** Tombol "Ambil resi / Perbarui status". */
+    public function refresh(Order $order, User $user): Shipment
+    {
+        $shipment = $this->activeShipment($order) ?? abort(404);
+        $upd = $this->driver($shipment->provider)->refresh($shipment);
+        if ($upd) {
+            $shipment->forceFill($upd)->save();
+        }
+        if ($shipment->waybill_id && ! DB::table('shipping_labels')->where('order_id', $order->id)->exists()) {
+            $this->attachLabel($shipment, $user);
+        }
+
+        return $shipment->refresh();
+    }
+
+    public function cancel(Order $order, string $reason, User $user): Shipment
+    {
+        $shipment = $this->activeShipment($order) ?? abort(404);
+        $driver = $this->driver($shipment->provider);
+        if (! $driver->supportsCancel()) {
+            throw new BiteshipException("Pengiriman {$driver->label()} dibatalkan lewat dashboard {$driver->label()}.");
+        }
+        $driver->cancel($shipment, $reason);
+        $shipment->update(['status' => 'CANCELED']);
+        Audit::log('shipping.cancel', $order, null, ['provider' => $shipment->provider, 'waybill' => $shipment->waybill_id, 'reason' => $reason]);
 
         return $shipment;
     }

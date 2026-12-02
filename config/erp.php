@@ -10,4 +10,7 @@ return [
 
     // Alamat API Biteship. API key disimpan terenkripsi di tabel settings (diisi Owner), bukan di sini.
     'biteship_url' => env('BITESHIP_URL', 'https://api.biteship.com'),
+
+    // Alamat API Everpro. Sandbox sudah diketahui; alamat produksi diisi Owner di pengaturan (dari email Everpro).
+    'everpro_sandbox_url' => env('EVERPRO_SANDBOX_URL', 'https://client-api-sandbox.everpro.id'),
 ];

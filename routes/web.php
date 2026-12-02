@@ -41,6 +41,11 @@ Route::post('webhooks/biteship', BiteshipWebhookController::class)
     ->middleware('throttle:240,1')
     ->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, \App\Http\Middleware\EnsureAccountUsable::class, \App\Http\Middleware\HandleInertiaRequests::class]);
 
+// Callback Everpro (nomor resi, status). Sama alasannya: dipanggil server Everpro; pengamannya header x-everpro-key.
+Route::post('webhooks/everpro', \App\Http\Controllers\EverproCallbackController::class)
+    ->middleware('throttle:240,1')
+    ->withoutMiddleware([\Illuminate\Session\Middleware\StartSession::class, \Illuminate\View\Middleware\ShareErrorsFromSession::class, \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, \App\Http\Middleware\EnsureAccountUsable::class, \App\Http\Middleware\HandleInertiaRequests::class]);
+
 // Setup akun Owner pertama (sekali pakai, bertoken).
 Route::middleware(['guest', 'throttle:10,1'])->group(function () {
     Route::get('setup/{token}', [SetupController::class, 'show'])->name('setup.show');
@@ -81,6 +86,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('orders/shipping/quote', [ShippingController::class, 'quote'])->middleware('throttle:20,1')->name('orders.shipping.quote');
         Route::post('orders/{order}/shipping/rates', [ShippingController::class, 'rates'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.rates');
         Route::post('orders/{order}/shipping', [ShippingController::class, 'book'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.book');
+        Route::post('orders/{order}/shipping/refresh', [ShippingController::class, 'refresh'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.refresh');
+        Route::post('orders/{order}/shipping/cancel', [ShippingController::class, 'cancel'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.cancel');
 
         Route::get('imports', [ImportController::class, 'create'])->name('imports.create');
         Route::get('imports/template/{type}', [ImportController::class, 'template'])->name('imports.template');
@@ -167,6 +174,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('shop-settings', [ShopSettingsController::class, 'edit'])->name('shop.index');
         Route::put('shop-settings', [ShopSettingsController::class, 'update'])->name('shop.update');
         Route::put('shop-settings/shipping', [ShippingSettingsController::class, 'update'])->name('shop.shipping.update');
+        Route::put('shop-settings/shipping/provider', [ShippingSettingsController::class, 'provider'])->name('shop.shipping.provider');
+        Route::put('shop-settings/shipping/everpro', [ShippingSettingsController::class, 'updateEverpro'])->name('shop.shipping.everpro');
+        Route::post('shop-settings/shipping/everpro/test', [ShippingSettingsController::class, 'testEverpro'])->middleware('throttle:10,1')->name('shop.shipping.everpro.test');
         Route::post('shop-settings/shipping/test', [ShippingSettingsController::class, 'test'])->middleware('throttle:10,1')->name('shop.shipping.test');
         Route::post('backup', [BackupController::class, 'download'])->middleware('throttle:5,10')->name('backup.download');
     });
