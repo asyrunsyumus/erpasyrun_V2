@@ -176,7 +176,24 @@ class ShippingSettingsController extends Controller
         }
         $cash = isset($b['cash']) ? ' Saldo: Rp '.number_format((float) $b['cash'], 0, ',', '.').'.' : '';
 
-        return back()->with('success', 'Terhubung ke Everpro (mode '.($api->isTest() ? 'sandbox' : 'produksi').').'.$cash);
+        // Daftar kurir dari Everpro. Gagal di sini tidak membatalkan tes koneksi yang sudah berhasil.
+        $names = '';
+        try {
+            $list = collect($api->logistics())->map(function ($l) {
+                if (! is_array($l)) {
+                    return is_string($l) ? $l : null;
+                }
+                $code = $l['logistic_code'] ?? $l['code'] ?? null;
+                $name = $l['logistic_name'] ?? $l['name'] ?? null;
+
+                return $code && $name && strcasecmp((string) $code, (string) $name) !== 0 ? "{$name} ({$code})" : ($name ?: $code);
+            })->filter()->unique()->values();
+            $names = $list->isNotEmpty() ? ' Kurir tersedia ('.$list->count().'): '.$list->implode(', ').'.' : '';
+        } catch (BiteshipException) {
+            // dibiarkan
+        }
+
+        return back()->with('success', 'Terhubung ke Everpro (mode '.($api->isTest() ? 'sandbox' : 'produksi').').'.$cash.$names);
     }
 
     private function normaliseCodes(string $raw): string

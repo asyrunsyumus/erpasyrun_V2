@@ -84,6 +84,7 @@ class EverproTest extends TestCase
             'files.everpro.example/label.pdf' => Http::response("%PDF-1.4\n%fake\n", 200, ['Content-Type' => 'application/pdf']),
             self::HOST.'/shipment/v1/orders/*/track' => Http::response(['status' => 'success', 'data' => ['tracking_code' => 'PICKEDUP']]),
             self::HOST.'/shipment/v1/orders/*/cancel' => Http::response(['status' => 'success', 'data' => null]),
+            self::HOST.'/shipment/v1/logistics' => Http::response(['status' => 'success', 'data' => [['logistic_code' => 'jne', 'logistic_name' => 'JNE'], ['logistic_code' => 'sentral', 'logistic_name' => 'Sentral Cargo']]]),
             self::HOST.'/balance/v1/detail' => Http::response(['status' => 'success', 'data' => ['cash' => 150000, 'name' => 'Asyrun']]),
         ]);
     }
@@ -134,7 +135,8 @@ class EverproTest extends TestCase
     {
         $this->fakeApi();
         $this->configure();
-        $this->actingAs($this->owner)->post('/shop-settings/shipping/everpro/test')->assertSessionHas('success', fn ($m) => str_contains($m, 'sandbox') && str_contains($m, '150.000'));
+        $this->actingAs($this->owner)->post('/shop-settings/shipping/everpro/test')->assertSessionHas('success', fn ($m) => str_contains($m, 'sandbox') && str_contains($m, '150.000')
+            && str_contains($m, 'Kurir tersedia (2)') && str_contains($m, 'Sentral Cargo (sentral)'));
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/auth/v1/token') && $r['client_key'] === 'ck-rahasia-123' && $r['client_secret'] === 'cs-rahasia-456');
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/balance/v1/detail') && $r->hasHeader('Authorization', 'Bearer tok-1'));
     }

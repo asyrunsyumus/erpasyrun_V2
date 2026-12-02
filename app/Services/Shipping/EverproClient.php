@@ -118,6 +118,14 @@ class EverproClient
         return $this->request('GET', '/balance/v1/detail')['data'] ?? [];
     }
 
+    /** Daftar kurir/logistik yang tersedia di akun. Bentuk respons tidak dijamin, jadi dibaca longgar. */
+    public function logistics(): array
+    {
+        $data = $this->request('GET', '/shipment/v1/logistics')['data'] ?? [];
+
+        return is_array($data) ? $data : [];
+    }
+
     public function rates(array $payload): array
     {
         return $this->request('POST', '/shipment/v2/rates', $payload)['data'] ?? [];
