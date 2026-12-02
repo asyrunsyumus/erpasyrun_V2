@@ -112,12 +112,12 @@ function ProviderCard({ s }: { s: ShippingValues }) {
         { key: 'everpro' as const, name: 'Everpro', ready: s.everpro.configured },
     ];
     return (
-        <section className="card grid gap-4">
+        <section className="@container card grid gap-4">
             <div>
                 <h2 className="text-lg font-semibold">Penyedia pengiriman aktif</h2>
                 <p className="text-ink-2 mt-1 text-sm">Dipakai untuk cek ongkir dan booking berikutnya. Pengiriman yang sudah dibooking tetap lewat penyedianya semula, jadi aman untuk berganti atau kembali.</p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2 @lg:grid-cols-2">
                 {opts.map((o) => (
                     <label key={o.key} className={'flex cursor-pointer items-center gap-3 rounded-xl border p-3 ' + (value === o.key ? 'border-brand bg-brand-soft' : 'border-line hover:border-ink-3')}>
                         <input type="radio" name="provider" className="accent-[var(--brand)]" checked={value === o.key} onChange={() => setValue(o.key)} />
@@ -161,7 +161,7 @@ function EverproCard({ s }: { s: EverproValues }) {
     const secretHint = (has: boolean) => (has ? 'Sudah tersimpan (terenkripsi). Kosongkan bila tidak ingin mengganti.' : 'Dari email Everpro.');
     const num = (k: 'pkg_length' | 'pkg_width' | 'pkg_height') => (e: React.ChangeEvent<HTMLInputElement>) => form.setData(k, Number(e.target.value.replace(/\D/g, '')) || 0);
     return (
-        <div className="grid gap-5">
+        <div className="@container grid gap-5">
             <p className="text-ink-2 text-sm">Cek ongkir, booking, resi PDF otomatis, dan status lewat callback.</p>
             <form
                 className="grid gap-4"
@@ -170,7 +170,7 @@ function EverproCard({ s }: { s: EverproValues }) {
                     form.put('/shop-settings/shipping/everpro', { preserveScroll: true, onSuccess: () => form.setData((d) => ({ ...d, client_key: '', client_secret: '', callback_key: '' })) });
                 }}
             >
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 @lg:grid-cols-2">
                     <Field label="Client Key" error={form.errors.client_key} hint={secretHint(s.configured)}>
                         <input type="password" autoComplete="off" className={inputCls} value={form.data.client_key} onChange={(e) => form.setData('client_key', e.target.value.trim())} placeholder={s.configured ? '••••••••••••' : ''} />
                     </Field>
@@ -182,7 +182,7 @@ function EverproCard({ s }: { s: EverproValues }) {
                     <input type="password" autoComplete="off" className={inputCls} value={form.data.callback_key} onChange={(e) => form.setData('callback_key', e.target.value.trim())} placeholder={s.has_callback_key ? '••••••••••••' : ''} />
                 </Field>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 @lg:grid-cols-2">
                     <Field label="Mode" error={form.errors.env} hint="Mulai dari sandbox. Pindah ke produksi hanya setelah uji coba berhasil.">
                         <select className={inputCls} value={form.data.env} onChange={(e) => form.setData('env', e.target.value as 'sandbox' | 'production')}>
                             <option value="sandbox">Sandbox (uji coba)</option>
@@ -196,7 +196,7 @@ function EverproCard({ s }: { s: EverproValues }) {
                     )}
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 @lg:grid-cols-2">
                     <Field label="Nama pengirim" error={form.errors.origin_name}>
                         <input className={inputCls} value={form.data.origin_name} onChange={(e) => form.setData('origin_name', e.target.value)} />
                     </Field>
@@ -207,7 +207,7 @@ function EverproCard({ s }: { s: EverproValues }) {
                 <Field label="Alamat gudang (asal pengiriman)" error={form.errors.origin_address}>
                     <textarea className={inputCls + ' h-20 py-2'} value={form.data.origin_address} onChange={(e) => form.setData('origin_address', e.target.value)} />
                 </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 @lg:grid-cols-2">
                     <Field label="Kode pos asal" error={form.errors.origin_postal_code}>
                         <input className={inputCls + ' num'} inputMode="numeric" maxLength={5} value={form.data.origin_postal_code} onChange={(e) => form.setData('origin_postal_code', e.target.value.replace(/\D/g, ''))} />
                     </Field>
@@ -265,7 +265,7 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
         couriers: s.couriers,
     });
     return (
-        <div className="grid gap-5">
+        <div className="@container grid gap-5">
             <p className="text-ink-2 text-sm">Cek ongkir dan booking kurir langsung dari halaman order.</p>
             <form
                 className="grid gap-4"
@@ -281,7 +281,7 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
                 >
                     <input type="password" autoComplete="off" className={inputCls} value={form.data.api_key} onChange={(e) => form.setData('api_key', e.target.value.trim())} placeholder={s.has_key ? '••••••••••••' : 'biteship_test.…'} />
                 </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 @lg:grid-cols-2">
                     <Field label="Nama pengirim (asal)" error={form.errors.origin_name}>
                         <input className={inputCls} value={form.data.origin_name} onChange={(e) => form.setData('origin_name', e.target.value)} placeholder="Maktabah Asyrun Syumus" />
                     </Field>
@@ -292,7 +292,7 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
                 <Field label="Alamat gudang (asal pengiriman)" error={form.errors.origin_address}>
                     <textarea className={inputCls + ' h-20 py-2'} value={form.data.origin_address} onChange={(e) => form.setData('origin_address', e.target.value)} />
                 </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 @lg:grid-cols-2">
                     <Field label="Kode pos asal" error={form.errors.origin_postal_code}>
                         <input className={inputCls + ' num'} inputMode="numeric" maxLength={5} value={form.data.origin_postal_code} onChange={(e) => form.setData('origin_postal_code', e.target.value.replace(/\D/g, ''))} />
                     </Field>
@@ -395,14 +395,22 @@ export default function ShopSettings({ values, shipping }: { values: { shop_phon
             )}
 
             {tab === 'pengiriman' && (
-                <div className="grid max-w-2xl gap-4">
-                    <ProviderCard s={shipping} />
-                    <Collapsible title="Everpro" hint="Cek ongkir, booking, resi PDF, callback status" badges={everproBadges} defaultOpen={active === 'everpro'}>
-                        <EverproCard s={shipping.everpro} />
-                    </Collapsible>
-                    <Collapsible title="Biteship" hint="Cek ongkir, booking, webhook status" badges={biteshipBadges} defaultOpen={active === 'biteship'}>
-                        <BiteshipCard s={shipping} />
-                    </Collapsible>
+                /* Layar lebar: saklar + Biteship di kiri, Everpro (form terpanjang) di kanan.
+                   HP: satu kolom dengan urutan saklar, Everpro, Biteship. */
+                <div className="grid max-w-5xl items-start gap-4 lg:grid-cols-2">
+                    <div className="lg:col-start-1">
+                        <ProviderCard s={shipping} />
+                    </div>
+                    <div className="lg:col-start-2 lg:row-span-2">
+                        <Collapsible title="Everpro" hint="Cek ongkir, booking, resi PDF, callback status" badges={everproBadges} defaultOpen={active === 'everpro'}>
+                            <EverproCard s={shipping.everpro} />
+                        </Collapsible>
+                    </div>
+                    <div className="lg:col-start-1">
+                        <Collapsible title="Biteship" hint="Cek ongkir, booking, webhook status" badges={biteshipBadges} defaultOpen={active === 'biteship'}>
+                            <BiteshipCard s={shipping} />
+                        </Collapsible>
+                    </div>
                 </div>
             )}
 
