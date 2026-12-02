@@ -1,7 +1,46 @@
-import { Btn, Field, inputCls, PageHeader } from '@/components/erp';
+import { Btn, Field, inputCls, PageHeader, Segmented } from '@/components/erp';
 import ErpLayout from '@/layouts/erp-layout';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+
+type Tab = 'toko' | 'pengiriman' | 'cadangan';
+const TABS: { value: Tab; label: string }[] = [
+    { value: 'toko', label: 'Toko & Invoice' },
+    { value: 'pengiriman', label: 'Pengiriman' },
+    { value: 'cadangan', label: 'Cadangan' },
+];
+
+/** Tab aktif dibaca dari alamat (?tab=…) supaya tetap sama setelah menyimpan atau memuat ulang. */
+function initialTab(): Tab {
+    if (typeof window === 'undefined') return 'toko';
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return TABS.some((x) => x.value === t) ? (t as Tab) : 'toko';
+}
+
+/** Lencana status kecil untuk judul panel. */
+function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'brand' | 'muted'; children: ReactNode }) {
+    const cls = { ok: 'bg-ok-soft text-ok', warn: 'bg-warn-soft text-warn', brand: 'bg-brand-soft text-brand', muted: 'bg-soft text-ink-3' }[tone];
+    return <span className={'rounded-full px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap ' + cls}>{children}</span>;
+}
+
+/** Panel lipat: judul dan status selalu terlihat, isinya dibuka bila perlu. */
+function Collapsible({ title, hint, badges, defaultOpen = false, children }: { title: string; hint?: string; badges?: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+    const [open, setOpen] = useState(defaultOpen);
+    return (
+        <section className="card">
+            <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-3 text-left">
+                <span className="min-w-0 flex-1">
+                    <b className="block text-base font-semibold">{title}</b>
+                    {hint && <small className="text-ink-3 text-[12.5px]">{hint}</small>}
+                </span>
+                <span className="flex flex-wrap items-center justify-end gap-1.5">{badges}</span>
+                <ChevronDown className={'text-ink-3 size-5 shrink-0 transition-transform duration-200 ' + (open ? 'rotate-180' : '')} />
+            </button>
+            {open && <div className="mt-4">{children}</div>}
+        </section>
+    );
+}
 
 /**
  * Unduh cadangan: form HTML biasa (bukan Inertia) agar browser menerima file.
@@ -11,7 +50,7 @@ function BackupCard() {
     const { errors, csrf } = usePage().props as unknown as { errors: Record<string, string>; csrf: string };
     const token = csrf;
     return (
-        <form method="post" action="/backup" className="card mt-4 grid max-w-2xl gap-4">
+        <form method="post" action="/backup" className="card grid max-w-2xl gap-4">
             <input type="hidden" name="_token" value={token} />
             <div>
                 <h2 className="text-lg font-semibold">Cadangan data</h2>
@@ -73,7 +112,7 @@ function ProviderCard({ s }: { s: ShippingValues }) {
         { key: 'everpro' as const, name: 'Everpro', ready: s.everpro.configured },
     ];
     return (
-        <section className="card mt-4 grid max-w-2xl gap-4">
+        <section className="card grid gap-4">
             <div>
                 <h2 className="text-lg font-semibold">Penyedia pengiriman aktif</h2>
                 <p className="text-ink-2 mt-1 text-sm">Dipakai untuk cek ongkir dan booking berikutnya. Pengiriman yang sudah dibooking tetap lewat penyedianya semula, jadi aman untuk berganti atau kembali.</p>
@@ -122,14 +161,8 @@ function EverproCard({ s }: { s: EverproValues }) {
     const secretHint = (has: boolean) => (has ? 'Sudah tersimpan (terenkripsi). Kosongkan bila tidak ingin mengganti.' : 'Dari email Everpro.');
     const num = (k: 'pkg_length' | 'pkg_width' | 'pkg_height') => (e: React.ChangeEvent<HTMLInputElement>) => form.setData(k, Number(e.target.value.replace(/\D/g, '')) || 0);
     return (
-        <section className="card mt-4 grid max-w-2xl gap-5">
-            <div>
-                <h2 className="text-lg font-semibold">Pengiriman (Everpro)</h2>
-                <p className="text-ink-2 mt-1 text-sm">Cek ongkir, booking, resi PDF otomatis, dan status lewat callback.</p>
-                <p className="mt-2 text-sm">
-                    Status: {s.configured ? <b className="text-ok font-medium">Aktif (mode {s.mode})</b> : <b className="text-warn font-medium">Belum diaktifkan</b>}
-                </p>
-            </div>
+        <div className="grid gap-5">
+            <p className="text-ink-2 text-sm">Cek ongkir, booking, resi PDF otomatis, dan status lewat callback.</p>
             <form
                 className="grid gap-4"
                 onSubmit={(e) => {
@@ -216,7 +249,7 @@ function EverproCard({ s }: { s: EverproValues }) {
                 <p className="num mt-2 break-all select-all">{s.callback_url}</p>
                 <p className="text-ink-3 mt-2 text-[12.5px]">Pengamannya header x-everpro-key, memakai Callback Key di atas.</p>
             </div>
-        </section>
+        </div>
     );
 }
 
@@ -232,15 +265,8 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
         couriers: s.couriers,
     });
     return (
-        <section className="card mt-4 grid max-w-2xl gap-5">
-            <div>
-                <h2 className="text-lg font-semibold">Pengiriman (Biteship)</h2>
-                <p className="text-ink-2 mt-1 text-sm">Cek ongkir dan booking kurir langsung dari halaman order.</p>
-                <p className="mt-2 text-sm">
-                    Status:{' '}
-                    {s.has_key ? <b className="text-ok font-medium">Aktif (mode {s.mode})</b> : <b className="text-warn font-medium">Belum diaktifkan</b>}
-                </p>
-            </div>
+        <div className="grid gap-5">
+            <p className="text-ink-2 text-sm">Cek ongkir dan booking kurir langsung dari halaman order.</p>
             <form
                 className="grid gap-4"
                 onSubmit={(e) => {
@@ -306,16 +332,44 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
                     <p className="text-ink-3 mt-2 text-[12.5px]">Event: order.status, order.price, order.waybill_id.</p>
                 </div>
             )}
-        </section>
+        </div>
     );
 }
 
 export default function ShopSettings({ values, shipping }: { values: { shop_phone: string; invoice_bank: string; invoice_note: string }; shipping: ShippingValues }) {
     const form = useForm(values);
+    const [tab, setTab] = useState<Tab>(initialTab);
+    const changeTab = (t: Tab) => {
+        setTab(t);
+        const url = new URL(window.location.href);
+        if (t === 'toko') url.searchParams.delete('tab');
+        else url.searchParams.set('tab', t);
+        window.history.replaceState(window.history.state, '', url);
+    };
+    const active = shipping.provider;
+    const everproBadges = (
+        <>
+            {active === 'everpro' && <Pill tone="brand">Dipakai sekarang</Pill>}
+            {shipping.everpro.configured ? <Pill tone="ok">Aktif · {shipping.everpro.mode}</Pill> : <Pill tone="warn">Belum diisi</Pill>}
+        </>
+    );
+    const biteshipBadges = (
+        <>
+            {active === 'biteship' && <Pill tone="brand">Dipakai sekarang</Pill>}
+            {shipping.has_key ? <Pill tone="ok">Aktif · {shipping.mode}</Pill> : <Pill tone="warn">Belum diisi</Pill>}
+        </>
+    );
+
     return (
         <ErpLayout>
             <Head title="Toko & Invoice" />
-            <PageHeader title="Toko & Invoice" subtitle="Data ini tampil di setiap invoice yang dicetak." />
+            <PageHeader title="Toko & Invoice" subtitle="Data toko untuk invoice, penyedia pengiriman, dan cadangan data." />
+
+            <div className="mb-5 overflow-x-auto">
+                <Segmented value={tab} options={TABS} onChange={changeTab} />
+            </div>
+
+            {tab === 'toko' && (
             <form
                 className="card grid max-w-2xl gap-5"
                 onSubmit={(e) => {
@@ -338,12 +392,21 @@ export default function ShopSettings({ values, shipping }: { values: { shop_phon
                     </Btn>
                 </div>
             </form>
+            )}
 
-            <ProviderCard s={shipping} />
-            <BiteshipCard s={shipping} />
-            <EverproCard s={shipping.everpro} />
+            {tab === 'pengiriman' && (
+                <div className="grid max-w-2xl gap-4">
+                    <ProviderCard s={shipping} />
+                    <Collapsible title="Everpro" hint="Cek ongkir, booking, resi PDF, callback status" badges={everproBadges} defaultOpen={active === 'everpro'}>
+                        <EverproCard s={shipping.everpro} />
+                    </Collapsible>
+                    <Collapsible title="Biteship" hint="Cek ongkir, booking, webhook status" badges={biteshipBadges} defaultOpen={active === 'biteship'}>
+                        <BiteshipCard s={shipping} />
+                    </Collapsible>
+                </div>
+            )}
 
-            <BackupCard />
+            {tab === 'cadangan' && <BackupCard />}
         </ErpLayout>
     );
 }
