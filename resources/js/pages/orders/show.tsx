@@ -234,7 +234,7 @@ export default function OrderShow({ order, steps, cost, can, shipment, shipping_
                         )}
                     </section>
 
-                    <ShippingCard orderId={order.id} shipment={shipment} can={shipping_can} />
+                    <ShippingCard orderId={order.id} shipment={shipment} can={shipping_can} buyer={{ name: order.customer.name, phone: order.customer.phone, orderNumber: order.number, hasLabel: !!order.label }} />
 
                     <section className="card">
                         <div className="mb-3 flex items-center gap-2">

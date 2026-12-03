@@ -1,7 +1,8 @@
 import { Btn } from '@/components/erp';
 import { rupiah } from '@/lib/format';
+import { waLink } from '@/lib/phone';
 import { router, usePage } from '@inertiajs/react';
-import { RefreshCw, Truck } from 'lucide-react';
+import { RefreshCw, Send, Truck } from 'lucide-react';
 import { useState } from 'react';
 
 export interface ShipmentInfo {
@@ -67,7 +68,35 @@ function xsrf(): string {
     return m ? decodeURIComponent(m[1]) : '';
 }
 
-export function ShippingCard({ orderId, shipment, can }: { orderId: number; shipment: ShipmentInfo | null; can: ShippingCan }) {
+/** Kirim info resi ke pembeli lewat WhatsApp; file resi (PDF/gambar) ikut terlampir bila perangkat mendukung. */
+async function sendResi(s: ShipmentInfo, b: { name: string; phone: string | null; orderNumber: string; hasLabel: boolean }, orderId: number) {
+    const text = `Assalamu'alaikum ${b.name}, pesanan ${b.orderNumber} sudah dikirim via ${s.courier}${s.service ? ' ' + s.service : ''}. Nomor resi: ${s.waybill_id}. Jazakumullahu khairan.`;
+    const wa = waLink(b.phone);
+    if (b.hasLabel) {
+        try {
+            const res = await fetch(`/orders/${orderId}/label`, { credentials: 'same-origin' });
+            const blob = await res.blob();
+            const ext = blob.type.includes('pdf') ? 'pdf' : blob.type.includes('png') ? 'png' : 'jpg';
+            const file = new File([blob], `resi-${b.orderNumber}.${ext}`, { type: blob.type });
+            if (navigator.canShare?.({ files: [file] })) {
+                await navigator.share({ files: [file], text });
+                return;
+            }
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = file.name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+        } catch (e) {
+            if ((e as Error).name === 'AbortError') return;
+        }
+    }
+    if (wa) window.open(`${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+}
+export function ShippingCard({ orderId, shipment, can, buyer }: { orderId: number; shipment: ShipmentInfo | null; can: ShippingCan; buyer?: { name: string; phone: string | null; orderNumber: string; hasLabel: boolean } }) {
     const { errors } = usePage().props as unknown as { errors: Record<string, string> };
     const [rates, setRates] = useState<Rate[] | null>(null);
     const [pick, setPick] = useState('');
@@ -140,6 +169,14 @@ export function ShippingCard({ orderId, shipment, can }: { orderId: number; ship
                     <p className="text-ink-2 mt-1">
                         Nomor resi: <b className="num text-ink select-all font-medium">{shipment.waybill_id ?? 'menyusul dari kurir'}</b>
                     </p>
+                    {shipment.active && shipment.waybill_id && buyer && (
+                        <div className="mt-2">
+                            <Btn size="sm" onClick={() => sendResi(shipment, buyer, orderId)} disabled={busy}>
+                                <Send className="size-4" /> Kirim resi ke pembeli
+                            </Btn>
+                            <p className="text-ink-3 mt-1 text-[12.5px]">{buyer.hasLabel ? 'Di HP: resi ikut terlampir. Di komputer: resi diunduh, lalu lampirkan ke chat WhatsApp.' : 'Mengirim pesan berisi kurir dan nomor resi.'}</p>
+                        </div>
+                    )}
                     {shipment.active && (shipment.can_refresh || shipment.can_cancel) && (
                         <div className="mt-2 flex flex-wrap gap-2">
                             {shipment.can_refresh && (

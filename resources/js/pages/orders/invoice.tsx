@@ -1,6 +1,9 @@
+import { downloadBlob, renderInvoiceImage, shareImage } from '@/lib/invoice-image';
 import { rupiah } from '@/lib/format';
+import { waLink } from '@/lib/phone';
 import { Head } from '@inertiajs/react';
-import { Printer } from 'lucide-react';
+import { ImageDown, Printer, Send } from 'lucide-react';
+import { useState } from 'react';
 
 interface Props {
     shop: { name: string; bank: string | null; note: string | null; phone: string | null };
@@ -21,12 +24,44 @@ interface Props {
 
 /** Halaman invoice berdiri sendiri (tanpa sidebar) agar rapi saat dicetak / disimpan sebagai PDF. */
 export default function Invoice({ shop, invoice: inv }: Props) {
+    const [busy, setBusy] = useState<'save' | 'wa' | null>(null);
+    const [info, setInfo] = useState('');
+    const fileName = `invoice-${inv.number}.png`;
+
+    const save = async () => {
+        setBusy('save');
+        try {
+            downloadBlob(await renderInvoiceImage({ shop, invoice: inv }), fileName);
+        } finally {
+            setBusy(null);
+        }
+    };
+    const sendWa = async () => {
+        setBusy('wa');
+        setInfo('');
+        try {
+            const blob = await renderInvoiceImage({ shop, invoice: inv });
+            const text = `Assalamu'alaikum ${inv.customer.name}, berikut invoice ${inv.number} (order ${inv.order_number}) sebesar ${rupiah(inv.total)}. Jazakumullahu khairan.`;
+            const r = await shareImage(blob, fileName, text, waLink(inv.customer.phone));
+            if (r === 'downloaded') setInfo('Gambar sudah diunduh. Lampirkan ke chat WhatsApp yang terbuka.');
+        } finally {
+            setBusy(null);
+        }
+    };
+
     return (
         <div className="min-h-screen bg-[#f4f5f3] py-8 print:bg-white print:py-0">
             <Head title={`Invoice ${inv.number}`} />
             <style>{`@media print { @page { size: A4; margin: 14mm; } .no-print { display: none !important; } }`}</style>
 
-            <div className="no-print mx-auto mb-4 flex max-w-[780px] justify-end gap-2 px-4">
+            <div className="no-print mx-auto mb-4 flex max-w-[780px] flex-wrap items-center justify-end gap-2 px-4">
+                {info && <span className="mr-auto text-sm text-[#4b5b62]">{info}</span>}
+                <button onClick={save} disabled={busy !== null} className="inline-flex h-[42px] items-center gap-2 rounded-[10px] border border-[#d6dad6] bg-white px-[18px] font-medium disabled:opacity-60">
+                    <ImageDown className="size-[18px]" /> Simpan gambar
+                </button>
+                <button onClick={sendWa} disabled={busy !== null} className="inline-flex h-[42px] items-center gap-2 rounded-[10px] border border-[#d6dad6] bg-white px-[18px] font-medium disabled:opacity-60">
+                    <Send className="size-[18px]" /> {busy === 'wa' ? 'Menyiapkan…' : 'Kirim via WhatsApp'}
+                </button>
                 <button onClick={() => window.print()} className="bg-brand inline-flex h-[42px] items-center gap-2 rounded-[10px] px-[18px] font-medium text-white">
                     <Printer className="size-[18px]" /> Cetak / simpan PDF
                 </button>

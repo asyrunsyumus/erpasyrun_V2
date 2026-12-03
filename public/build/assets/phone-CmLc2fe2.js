@@ -1,0 +1,1 @@
+function i(e,l="62"){if(!e)return null;let t=e.replace(/\D/g,"");return t?(e.trim().startsWith("+")||(t.startsWith("00")?t=t.slice(2):t.startsWith("0")&&(t=l+t.slice(1))),`https://wa.me/${t}`):null}function n(e){if(!e)return null;const l=e.replace(/[^\d+]/g,"");return l.replace(/\D/g,"")?`tel:${l}`:null}export{n as t,i as w};
