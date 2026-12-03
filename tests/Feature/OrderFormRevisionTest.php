@@ -139,7 +139,8 @@ class OrderFormRevisionTest extends TestCase
 
         $this->actingAs($this->owner)->post("/products/{$p->id}/stock", ['qty' => 5, 'unit_cost' => 50000, 'note' => 'stok lama'])->assertSessionHasNoErrors();
         $this->assertSame(10, (int) DB::table('product_stock')->where('product_id', $p->id)->value('qty'));
-        $this->assertSame(50000, (int) DB::table('product_stock')->where('product_id', $p->id)->value('avg_cost_idr'));
+        // Rata-rata bergerak: 5 buah tanpa modal + 5 buah @50.000.
+        $this->assertSame(25000, (int) DB::table('product_stock')->where('product_id', $p->id)->value('avg_cost_idr'));
         $this->assertSame(2, DB::table('stock_movements')->where('type', 'tambah_stok')->count());
 
         $this->actingAs($this->admin)->post("/products/{$p->id}/stock", ['qty' => 0])->assertSessionHasErrors('qty');
