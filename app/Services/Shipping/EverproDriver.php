@@ -6,6 +6,7 @@ use App\Models\Shipment;
 use App\Services\BiteshipException;
 use App\Support\Settings;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 /**
  * Driver Everpro (Open API 1.0.0, https://developer.everpro.id). Tahap awal: pengiriman tipe DROP
@@ -90,7 +91,22 @@ class EverproDriver implements ShippingDriver
             $names[] = $i['name'];
         }
 
-        return ['grams' => $grams, 'value' => $value, 'desc' => mb_substr(implode(', ', $names), 0, 100)];
+        return ['grams' => $grams, 'value' => $value, 'desc' => self::safeText(implode(', ', $names), 100, 'Kitab')];
+    }
+
+    /**
+     * Everpro hanya menerima huruf, angka, spasi, dan simbol - , . / ( ) ' pada deskripsi paket.
+     * Judul kitab sering memuat titik dua, tanda kutip melengkung, atau huruf berdiakritik, jadi
+     * dibersihkan dulu (diubah ke ASCII, simbol lain dibuang, spasi dirapikan).
+     */
+    private static function safeText(string $raw, int $max, string $fallback): string
+    {
+        $t = Str::ascii($raw);
+        $t = preg_replace('/[^A-Za-z0-9 \-,.\/()\']+/', ' ', $t);
+        $t = trim(preg_replace('/\s+/', ' ', (string) $t));
+        $t = trim(mb_substr($t, 0, $max));
+
+        return $t !== '' ? $t : $fallback;
     }
 
     /** Everpro menerima nomor Indonesia saja: +62…, 62…, atau 08…, 10–15 karakter. */
@@ -274,7 +290,7 @@ class EverproDriver implements ShippingDriver
             'package_price' => max(1, $t['value']),
             'package_type_id' => (int) Settings::get('everpro_package_type_id', '1'),
             'shipment_type' => 'DROP',
-            'shipping_note' => mb_substr((string) ($ctx['note'] ?? ''), 0, 150),
+            'shipping_note' => self::safeText((string) ($ctx['note'] ?? ''), 150, '-'),
             'shipper_name' => $shipperName,
             'shipper_phone' => $shipperPhone,
             'shipper_address' => mb_substr((string) $o['address'], 0, 250),

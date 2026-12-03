@@ -51,10 +51,10 @@ class EverproTest extends TestCase
         }
     }
 
-    private function order(array $customer = []): Order
+    private function order(array $customer = [], string $title = 'Arbain'): Order
     {
         $toko = Maktabah::create(['name' => 'Dar al-Salam']);
-        $p = Product::create(['title_latin' => 'Arbain', 'weight_grams' => 420, 'primary_maktabah_id' => $toko->id, 'price_egp' => 2000, 'price_regular' => 70000, 'price_reseller' => 60000]);
+        $p = Product::create(['title_latin' => $title, 'weight_grams' => 420, 'primary_maktabah_id' => $toko->id, 'price_egp' => 2000, 'price_regular' => 70000, 'price_reseller' => 60000]);
         $c = Customer::create($customer + ['name' => 'Ahmad', 'type' => 'reguler', 'phone' => '081234567890', 'address' => 'Jl. Mawar 3', 'city' => 'Surabaya', 'kelurahan' => 'Gubeng', 'kecamatan' => 'Gubeng', 'kode_pos' => '60281']);
         $this->actingAs($this->admin)->post('/orders', [
             'customer_id' => $c->id, 'channel' => 'whatsapp', 'payment_status' => 'paid',
@@ -266,6 +266,30 @@ class EverproTest extends TestCase
         $this->assertSame('AWB-777', $s->waybill_id);
         $this->assertSame('PICKEDUP', $s->status);
         $this->assertSame(1, DB::table('shipping_labels')->count());
+    }
+
+    public function test_package_description_only_contains_characters_everpro_accepts()
+    {
+        Storage::fake('local');
+        $this->fakeApi();
+        $this->configure();
+        // Judul sungguhan sering memuat titik dua, tanda kutip melengkung, diakritik, dan huruf Arab.
+        $o = $this->order([], "Fathul Qarib: Syarh “Taqrib” li-Ibn Qāsim (Ṭabʿah 2) فتح القريب & Co. #1");
+        $o->update(['status' => OrderStatus::SiapPacking]);
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasNoErrors();
+        Http::assertSent(function (Request $r) {
+            if (! str_ends_with($r->url(), '/shipment/v1/orders')) {
+                return false;
+            }
+            foreach (['package_desc', 'shipping_note'] as $f) {
+                if (! is_string($r[$f]) || trim($r[$f]) === '' || ! preg_match('/^[A-Za-z0-9 \-,.\/()\']+$/', $r[$f])) {
+                    return false;
+                }
+            }
+
+            return str_contains($r['package_desc'], 'Fathul Qarib') && ! str_contains($r['package_desc'], '#');
+        });
     }
 
     public function test_booking_tells_why_the_waybill_is_not_ready_instead_of_hiding_it()
