@@ -28,6 +28,9 @@ class ShippingService
     /** Status "dibatalkan" dari berbagai penyedia; pengiriman seperti ini tidak lagi dianggap aktif. */
     public const CANCELED = ['CANCELED', 'CANCELLED', 'canceled', 'cancelled'];
 
+    /** Catatan dari booking terakhir (mis. nomor resi belum tersedia dan alasannya), untuk ditampilkan ke pengguna. */
+    public ?string $notice = null;
+
     public function __construct(private BiteshipDriver $biteship, private EverproDriver $everpro) {}
 
     // ---------------------------------------------------------------- penyedia
@@ -183,6 +186,10 @@ class ShippingService
         $ctx['reference'] = $attempt === 0 ? $order->number : $order->number.'-R'.($attempt + 1);
 
         $r = $driver->book($ctx, $company, $type);
+        $this->notice = $r['notice'] ?? null;
+        if ($this->notice) {
+            \Illuminate\Support\Facades\Log::warning('shipping.awb_pending', ['provider' => $driver->key(), 'order' => $order->number, 'reference' => $ctx['reference'], 'alasan' => $this->notice]);
+        }
 
         $shipment = Shipment::create([
             'order_id' => $order->id,

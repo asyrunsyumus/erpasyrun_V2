@@ -55,7 +55,7 @@ class ShippingController extends Controller
         }
 
         return back()->with('success', 'Pengiriman dibooking.'
-            .($s->waybill_id ? " Nomor resi: {$s->waybill_id}." : ' Nomor resi menyusul dari kurir; klik "Ambil resi" beberapa saat lagi.')
+            .($s->waybill_id ? " Nomor resi: {$s->waybill_id}." : ' Nomor resi belum tersedia'.($shipping->notice ? " ({$shipping->notice})" : '').'; klik "Ambil resi" beberapa saat lagi.')
             .($s->is_test ? ' (mode uji coba)' : ''));
     }
 

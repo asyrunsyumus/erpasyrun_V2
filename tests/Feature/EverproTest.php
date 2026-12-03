@@ -64,7 +64,7 @@ class EverproTest extends TestCase
         return Order::latest('id')->first();
     }
 
-    private function fakeApi(bool $awbReady = true): void
+    private function fakeApi(bool $awbReady = true, bool $generateFails = false): void
     {
         $rate = fn (string $code, int $price, string $name) => ['rate_code' => $code, 'signed_key' => "sk-{$code}", 'price' => $price, 'shipment_price' => $price, 'insurance_price' => 0, 'cashback' => 0, 'surcharge' => 0, 'min_duration' => 2, 'max_duration' => 3, 'is_flat_rate' => false, 'logistic_name' => $name, 'logistic_code' => strtolower($name)];
         Http::fake([
@@ -76,7 +76,9 @@ class EverproTest extends TestCase
             ]]),
             // Dokumentasi Everpro: POST /shipment/v1/orders, respons berupa objek biasa tanpa pembungkus data.
             self::HOST.'/shipment/v1/orders' => Http::response(['actual_price' => 18000, 'actual_insurance_price' => 0, 'client_order_no' => 'x', 'requested_price' => 18000]),
-            self::HOST.'/shipment/v1/orders/*/generate' => Http::response(['status' => 'success', 'data' => null]),
+            self::HOST.'/shipment/v1/orders/*/generate' => $generateFails
+                ? Http::response(['status' => 'error', 'errors' => [['code' => 'x', 'message' => 'Akses generate AWB belum aktif']]], 400)
+                : Http::response(['status' => 'success', 'data' => null]),
             // Bila AWB belum siap: panggilan pertama (saat booking) kosong, panggilan berikutnya sudah ada.
             self::HOST.'/shipment/v1/orders/*/awb' => $awbReady
                 ? Http::response(['status' => 'success', 'data' => ['awb_number' => 'AWB-777', 'logistic_reference_number' => 'LRN-1']])
@@ -264,6 +266,19 @@ class EverproTest extends TestCase
         $this->assertSame('AWB-777', $s->waybill_id);
         $this->assertSame('PICKEDUP', $s->status);
         $this->assertSame(1, DB::table('shipping_labels')->count());
+    }
+
+    public function test_booking_tells_why_the_waybill_is_not_ready_instead_of_hiding_it()
+    {
+        Storage::fake('local');
+        $this->fakeApi(generateFails: true); // pembuatan AWB ditolak Everpro; order sudah terbentuk
+        $this->configure();
+        $o = $this->order();
+        $o->update(['status' => OrderStatus::SiapPacking]);
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'belum tersedia') && str_contains($m, 'Akses generate AWB belum aktif'));
+        $this->assertNull(Shipment::first()->waybill_id);
     }
 
     public function test_cancel_marks_shipment_canceled_and_allows_rebooking()

@@ -297,11 +297,16 @@ class EverproDriver implements ShippingDriver
         // Order sudah terbentuk di Everpro. Nomor resi diminta setelahnya; bila belum siap, menyusul
         // lewat callback atau tombol "Ambil resi" (pengiriman tetap kita simpan supaya tidak hilang).
         $waybill = null;
+        $notice = null;
         try {
             $this->api->generateAwb($ref);
             $waybill = ($this->api->awb($ref)['awb_number'] ?? null) ?: null;
-        } catch (BiteshipException) {
-            // dibiarkan: ditangani lewat refresh()/callback
+            if (! $waybill) {
+                $notice = 'Everpro belum mengeluarkan nomor resi untuk order ini.';
+            }
+        } catch (BiteshipException $e) {
+            // Order sudah terbentuk; resi bisa menyusul lewat callback atau tombol "Ambil resi".
+            $notice = $e->getMessage();
         }
 
         return [
@@ -312,6 +317,7 @@ class EverproDriver implements ShippingDriver
             'waybill_id' => $waybill,
             'status' => 'WAITING',
             'company' => $n['company'],
+            'notice' => $notice,
         ];
     }
 
