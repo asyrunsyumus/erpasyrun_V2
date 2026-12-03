@@ -64,7 +64,7 @@ class EverproTest extends TestCase
         return Order::latest('id')->first();
     }
 
-    private function fakeApi(bool $awbReady = true, bool $generateFails = false, bool $createFails = false): void
+    private function fakeApi(bool $awbReady = true, bool $generateFails = false, bool $createFails = false, bool $cancelFails = false): void
     {
         $rate = fn (string $code, int $price, string $name) => ['rate_code' => $code, 'signed_key' => "sk-{$code}", 'price' => $price, 'insurance_price' => 0, 'cashback' => 0, 'surcharge' => 0, 'min_duration' => 2, 'max_duration' => 3, 'is_flat_rate' => false, 'logistic_name' => $name, 'logistic_code' => strtolower($name)];
         Http::fake([
@@ -88,11 +88,45 @@ class EverproTest extends TestCase
             self::HOST.'/shipment/v1/orders/*/label' => Http::response(['status' => 'success', 'data' => ['url_label_pdf' => 'https://files.everpro.example/label.pdf']]),
             'files.everpro.example/label.pdf' => Http::response("%PDF-1.4\n%fake\n", 200, ['Content-Type' => 'application/pdf']),
             self::HOST.'/shipment/v1/orders/*/track' => Http::response(['status' => 'success', 'data' => ['tracking_code' => 'PICKEDUP']]),
-            self::HOST.'/shipment/v1/orders/*/cancel' => Http::response(['status' => 'success', 'data' => null]),
+            self::HOST.'/shipment/v1/orders/*/cancel' => $cancelFails ? Http::response(['status' => 'error', 'errors' => [['code' => 'x', 'message' => 'paket sudah dijemput']]], 400) : Http::response(['status' => 'success', 'data' => null]),
             // Dokumentasi Everpro: data = { logistics: [...] }
             self::HOST.'/shipment/v1/logistics' => Http::response(['status' => 'success', 'data' => ['logistics' => [['logistic_code' => 'jne', 'logistic_name' => 'JNE'], ['logistic_code' => 'sentral', 'logistic_name' => 'Sentral Cargo']]]]),
             self::HOST.'/balance/v1/detail' => Http::response(['status' => 'success', 'data' => ['cash' => 150000, 'name' => 'Asyrun']]),
         ]);
+    }
+
+    public function test_approving_order_cancellation_also_cancels_the_courier_booking()
+    {
+        Storage::fake('local');
+        $this->fakeApi();
+        $this->configure();
+        $o = $this->order();
+        $o->update(['status' => OrderStatus::SiapPacking]);
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/cancel", ['reason' => 'Pembeli batal beli'])->assertSessionHasNoErrors();
+        $cid = DB::table('cancellations')->value('id');
+        $this->actingAs($this->owner)->post("/cancellations/{$cid}/approve", ['refund_amount' => 0])->assertSessionHas('success', fn ($m) => str_contains($m, 'kurir ikut dibatalkan'));
+
+        $this->assertSame('CANCELED', Shipment::where('order_id', $o->id)->value('status'));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/cancel'));
+    }
+
+    public function test_courier_cancel_failure_does_not_block_order_cancellation_and_warns()
+    {
+        Storage::fake('local');
+        $this->fakeApi(cancelFails: true);
+        $this->configure();
+        $o = $this->order();
+        $o->update(['status' => OrderStatus::SiapPacking]);
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/cancel", ['reason' => 'Pembeli batal beli'])->assertSessionHasNoErrors();
+        $cid = DB::table('cancellations')->value('id');
+        $this->actingAs($this->owner)->post("/cancellations/{$cid}/approve", ['refund_amount' => 0])->assertSessionHas('success', fn ($m) => str_contains($m, 'PENTING') && str_contains($m, 'sudah dijemput'));
+
+        $this->assertSame(OrderStatus::Dibatalkan, $o->fresh()->status);
+        $this->assertNotSame('CANCELED', Shipment::where('order_id', $o->id)->value('status'));
     }
 
     public function test_only_owner_manages_everpro_and_secrets_are_encrypted_and_never_returned()

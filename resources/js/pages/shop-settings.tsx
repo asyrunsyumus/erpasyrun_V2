@@ -365,7 +365,44 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
     );
 }
 
-export default function ShopSettings({ values, shipping }: { values: { shop_phone: string; invoice_bank: string; invoice_note: string }; shipping: ShippingValues }) {
+/** Kurs baku EGP → Rupiah (disimpan ×10.000). Semua belanja Mesir baru otomatis memakai angka ini. */
+function KursCard({ rate }: { rate: number }) {
+    const toText = (r: number) => (r ? (r / 10000).toLocaleString('id-ID', { maximumFractionDigits: 4 }) : '');
+    const [text, setText] = useState(toText(rate));
+    const form = useForm({ rate });
+    const parse = (v: string) => Number(v.replace(/\./g, '').replace(',', '.'));
+    return (
+        <form
+            className="card grid max-w-2xl gap-3"
+            onSubmit={(e) => {
+                e.preventDefault();
+                form.post('/purchases/rate', { preserveScroll: true });
+            }}
+        >
+            <h3 className="text-base font-semibold">Kurs baku (Rp per 1 EGP)</h3>
+            <p className="text-ink-3 text-[13px]">Dipakai otomatis untuk setiap belanja Mesir baru. Tim Mesir tidak mengisi kurs. Belanja yang sudah tercatat tidak berubah.</p>
+            <div className="flex items-end gap-2">
+                <Field label="Kurs" error={(form.errors as Record<string, string>).rate} className="max-w-[200px] flex-1">
+                    <input
+                        className={inputCls + ' num'}
+                        inputMode="decimal"
+                        value={text}
+                        onChange={(e) => {
+                            setText(e.target.value);
+                            const n = parse(e.target.value);
+                            form.setData('rate', isNaN(n) ? 0 : Math.round(n * 10000));
+                        }}
+                    />
+                </Field>
+                <Btn variant="primary" disabled={form.processing || form.data.rate === rate || form.data.rate < 10000}>
+                    Simpan kurs
+                </Btn>
+            </div>
+        </form>
+    );
+}
+
+export default function ShopSettings({ values, shipping, default_rate = 0 }: { values: { shop_phone: string; invoice_bank: string; invoice_note: string }; shipping: ShippingValues; default_rate?: number }) {
     const form = useForm(values);
     const [tab, setTab] = useState<Tab>(initialTab);
     const changeTab = (t: Tab) => {
@@ -421,6 +458,12 @@ export default function ShopSettings({ values, shipping }: { values: { shop_phon
                     </Btn>
                 </div>
             </form>
+            )}
+
+            {tab === 'toko' && (
+                <div className="mt-4">
+                    <KursCard rate={default_rate} />
+                </div>
             )}
 
             {tab === 'pengiriman' && (

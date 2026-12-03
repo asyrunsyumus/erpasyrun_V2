@@ -1,5 +1,6 @@
 import { Btn, Field, inputCls, MoneyInput, PageHeader } from '@/components/erp';
 import { OrderQuote } from '@/components/order-quote';
+import { QuickCustomer, QuickProduct } from '@/components/quick-add';
 import ErpLayout from '@/layouts/erp-layout';
 import { kg, rupiah } from '@/lib/format';
 import { Head, Link, useForm } from '@inertiajs/react';
@@ -28,6 +29,8 @@ interface Line extends ProductOpt {
     qty: number;
     /** Berat yang diisi di form ini untuk kitab yang belum punya berat di master. */
     weight_input: number | '';
+    /** Harga di master saat kitab dipilih; bila harga diubah di form, harga master ikut diperbarui. */
+    price_master: number;
 }
 
 function useLookup<T>(url: string, q: string, extra = '') {
@@ -101,20 +104,14 @@ function Picker<T>({ placeholder, url, extra, render, onPick, autoFocus }: { pla
     );
 }
 
-type Pay = 'unpaid' | 'trusted' | 'paid';
-const PAY: { value: Pay; title: string; desc: string }[] = [
-    { value: 'unpaid', title: 'Belum bayar', desc: 'Ditahan dulu. Belum masuk daftar belanja Tim Mesir.' },
-    { value: 'trusted', title: 'Belum bayar (dibelikan dulu)', desc: 'Pembeli dipercaya. Langsung masuk daftar belanja.' },
-    { value: 'paid', title: 'Lunas', desc: 'Uang sudah masuk. Langsung masuk daftar belanja.' },
-];
-
 export default function CreateOrder({ shipping_enabled = false, shipping_provider = '' }: { shipping_enabled?: boolean; shipping_provider?: string }) {
     const [customer, setCustomer] = useState<CustomerOpt | null>(null);
     const [lines, setLines] = useState<Line[]>([]);
-    const form = useForm<{ customer_id: number | ''; channel: 'whatsapp' | 'shopee'; payment_status: Pay | ''; shipping_fee: number | ''; discount: number | ''; notes: string; items: { product_id: number; qty: number }[] }>({
+    const [quickCust, setQuickCust] = useState(false);
+    const [quickProd, setQuickProd] = useState(false);
+    const form = useForm<{ customer_id: number | ''; channel: 'whatsapp' | 'shopee'; shipping_fee: number | ''; discount: number | ''; notes: string; items: { product_id: number; qty: number }[] }>({
         customer_id: '',
         channel: 'whatsapp',
-        payment_status: '',
         shipping_fee: '',
         discount: '',
         notes: '',
@@ -130,11 +127,12 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                     .then((r) => r.json())
                     .then((arr: ProductOpt[]) => arr.find((p) => p.id === l.id)),
             ),
-        ).then((fresh) => setLines((ls) => ls.map((l, i) => (fresh[i] ? { ...l, price: fresh[i]!.price, stock: fresh[i]!.stock } : l))));
+        ).then((fresh) => setLines((ls) => ls.map((l, i) => (fresh[i] ? { ...l, price: fresh[i]!.price, price_master: fresh[i]!.price, stock: fresh[i]!.stock } : l))));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [customer?.id]);
 
-    const add = (p: ProductOpt) => setLines((ls) => (ls.some((l) => l.id === p.id) ? ls.map((l) => (l.id === p.id ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { ...p, qty: 1, weight_input: '' }]));
+    const add = (p: ProductOpt) => setLines((ls) => (ls.some((l) => l.id === p.id) ? ls.map((l) => (l.id === p.id ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { ...p, qty: 1, weight_input: '', price_master: p.price }]));
+    const setPrice = (id: number, price: number) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, price } : l)));
     const setWeight = (id: number, w: number | '') => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, weight_input: w } : l)));
     const weightOf = (l: Line) => l.weight_grams ?? Number(l.weight_input || 0);
     const missingWeight = lines.filter((l) => l.weight_grams === null && !l.weight_input);
@@ -150,7 +148,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
-        form.transform((d) => ({ ...d, payment_status: d.channel === 'shopee' ? null : d.payment_status, items: lines.map((l) => ({ product_id: l.id, qty: l.qty, weight_grams: l.weight_grams === null ? l.weight_input || null : null })) }));
+        form.transform((d) => ({ ...d, items: lines.map((l) => ({ product_id: l.id, qty: l.qty, weight_grams: l.weight_grams === null ? l.weight_input || null : null, unit_price: l.price !== l.price_master ? l.price : null })) }));
         form.post('/orders');
     };
 
@@ -160,7 +158,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
     return (
         <ErpLayout>
             <Head title="Order baru" />
-            <PageHeader title="Order baru" subtitle="Pilih pembeli, tambahkan kitab, pilih status bayar, lalu simpan.">
+            <PageHeader title="Order baru" subtitle="Pilih pembeli, tambahkan kitab, lalu simpan. Order baru berstatus belum bayar sampai dikonfirmasi lunas.">
                 <Link href="/orders" className="text-ink-2 text-sm font-medium">
                     Batal
                 </Link>
@@ -211,9 +209,9 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                 />
                                 <p className="text-ink-3 mt-2 text-[13px]">
                                     Pembeli belum terdaftar?{' '}
-                                    <Link href="/customers" className="text-brand font-medium">
-                                        Tambahkan di menu Customer
-                                    </Link>{' '}
+                                    <button type="button" className="text-brand font-medium" onClick={() => setQuickCust(true)}>
+                                        + Tambah pembeli baru
+                                    </button>{' '}
                                     — tipe pembeli menentukan harga.
                                 </p>
                             </>
@@ -250,6 +248,15 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                     </div>
                                 )}
                             />
+                        )}
+
+                        {customer && (
+                            <p className="text-ink-3 mt-2 text-[13px]">
+                                Kitab tidak ada di daftar?{' '}
+                                <button type="button" className="text-brand font-medium" onClick={() => setQuickProd(true)}>
+                                    + Tambah kitab baru
+                                </button>
+                            </p>
                         )}
 
                         {lines.length > 0 && (
@@ -298,9 +305,15 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                                     <Plus className="size-4" />
                                                 </button>
                                             </div>
-                                            <div className="w-32 text-right">
-                                                <div className={l.price > 0 ? 'font-medium' : 'text-bad text-[13px]'}>{l.price > 0 ? rupiah(l.price * l.qty) : 'harga belum diisi'}</div>
-                                                {l.price > 0 && <div className="text-ink-3 text-[12.5px]">@ {rupiah(l.price)}</div>}
+                                            <div className="w-40 text-right">
+                                                <div className="text-ink-3 mb-1 flex items-center justify-end gap-1 text-[12.5px]">
+                                                    <span>@</span>
+                                                    <div className="w-28">
+                                                        <MoneyInput value={l.price || ''} onChange={(v) => setPrice(l.id, v === '' ? 0 : v)} />
+                                                    </div>
+                                                </div>
+                                                <div className={l.price > 0 ? 'font-medium' : 'text-bad text-[13px]'}>{l.price > 0 ? rupiah(l.price * l.qty) : 'isi harga'}</div>
+                                                {l.price !== l.price_master && l.price > 0 && <div className="text-gold-ink text-[12px]">harga master ikut diperbarui</div>}
                                             </div>
                                             <Btn type="button" size="sm" variant="ghost" onClick={() => setLines((ls) => ls.filter((x) => x.id !== l.id))} aria-label="Hapus">
                                                 <Trash2 className="size-4" />
@@ -310,14 +323,14 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                 })}
                             </div>
                         )}
-                        {missingPrice.length > 0 && <p className="text-bad mt-3 text-[13px]">Ada kitab yang harganya belum diisi Owner. Hapus dari order atau minta Owner mengisi harganya dulu.</p>}
+                        {missingPrice.length > 0 && <p className="text-bad mt-3 text-[13px]">Ada kitab yang harganya belum diisi. Isi harganya di baris kitab (tersimpan ke data kitab) atau hapus dari order.</p>}
                         {missingWeight.length > 0 && <p className="text-warn mt-3 text-[13px]">Isi berat kitab yang ditandai kuning dulu. Cukup sekali — berikutnya terisi otomatis.</p>}
                         {itemError && <p className="text-bad mt-3 text-[13px]">{itemError}</p>}
                     </section>
 
                     {/* 3. Saluran & pembayaran */}
                     <section className={'card ' + (lines.length ? '' : 'pointer-events-none opacity-50')}>
-                        <h3 className="mb-3 text-base font-semibold">3. Saluran & pembayaran</h3>
+                        <h3 className="mb-3 text-base font-semibold">3. Saluran</h3>
                         <div className="mb-4 grid grid-cols-2 gap-2 sm:max-w-sm">
                             {(['whatsapp', 'shopee'] as const).map((c) => (
                                 <button
@@ -333,21 +346,8 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                         {form.data.channel === 'shopee' ? (
                             <p className="bg-soft text-ink-2 rounded-xl p-3 text-sm">Pesanan Shopee otomatis dianggap lunas dan tidak dibuatkan invoice.</p>
                         ) : (
-                            <div className="grid gap-2 sm:grid-cols-3">
-                                {PAY.map((p) => (
-                                    <button
-                                        type="button"
-                                        key={p.value}
-                                        onClick={() => form.setData('payment_status', p.value)}
-                                        className={'rounded-xl border p-3 text-left ' + (form.data.payment_status === p.value ? 'border-brand bg-brand-soft' : 'border-line hover:border-ink-3')}
-                                    >
-                                        <span className={'block font-medium ' + (form.data.payment_status === p.value ? 'text-brand' : '')}>{p.title}</span>
-                                        <span className="text-ink-3 mt-1 block text-[12.5px]">{p.desc}</span>
-                                    </button>
-                                ))}
-                            </div>
+                            <p className="bg-soft text-ink-2 rounded-xl p-3 text-sm">Order berstatus belum bayar. Kitab dari gudang langsung ditahan; belanja Mesir dimulai setelah Anda menandai lunas di halaman order, usai invoice dikirim.</p>
                         )}
-                        {errs.payment_status && <p className="text-bad mt-2 text-[13px]">{errs.payment_status}</p>}
                     </section>
 
                     {/* 4. Ongkir lewat penyedia aktif (hanya bila Owner sudah mengaktifkannya) */}
@@ -395,13 +395,32 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                         <Field label="Catatan (opsional)" className="mt-4">
                             <textarea className={inputCls + ' h-16 py-2'} value={form.data.notes} onChange={(e) => form.setData('notes', e.target.value)} />
                         </Field>
-                        <Btn variant="primary" className="mt-4 w-full" disabled={form.processing || !customer || lines.length === 0 || missingPrice.length > 0 || missingWeight.length > 0 || (form.data.channel === 'whatsapp' && !form.data.payment_status)}>
+                        <Btn variant="primary" className="mt-4 w-full" disabled={form.processing || !customer || lines.length === 0 || missingPrice.length > 0 || missingWeight.length > 0}>
                             {form.processing ? 'Menyimpan…' : 'Simpan order'}
                         </Btn>
-                        {form.data.payment_status === 'paid' && form.data.channel === 'whatsapp' && <p className="text-warn mt-2 text-center text-[12.5px]">Pilih “Lunas” hanya bila uangnya sudah benar-benar masuk.</p>}
                     </section>
                 </aside>
             </form>
+            <QuickCustomer
+                open={quickCust}
+                onClose={() => setQuickCust(false)}
+                onCreated={(c) => {
+                    setCustomer(c);
+                    form.setData('customer_id', c.id);
+                }}
+            />
+            <QuickProduct
+                open={quickProd}
+                onClose={() => setQuickProd(false)}
+                onCreated={(p) => {
+                    fetch(`/orders/lookup/products?type=${customer?.type ?? 'reguler'}&q=${encodeURIComponent(p.sku)}`, { headers: { Accept: 'application/json' } })
+                        .then((r) => r.json())
+                        .then((arr: ProductOpt[]) => {
+                            const found = arr.find((x) => x.id === p.id);
+                            if (found) add(found);
+                        });
+                }}
+            />
         </ErpLayout>
     );
 }

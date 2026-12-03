@@ -65,9 +65,44 @@ class CancellationService
         });
     }
 
+    /** Hasil pembatalan kurir otomatis pada persetujuan terakhir (untuk ditampilkan ke pengguna). */
+    public ?string $shippingNotice = null;
+
     public function approve(int $cancellationId, int $refund, ?string $method, ?string $proofPath, User $user): void
     {
-        DB::transaction(function () use ($cancellationId, $refund, $method, $proofPath, $user) {
+        $orderId = $this->decide($cancellationId, $refund, $method, $proofPath, $user);
+        $this->cancelCourier($orderId, $user);
+    }
+
+    /**
+     * Batalkan pengiriman aktif di penyedia (Biteship/Everpro) setelah pesanan resmi batal.
+     * Dilakukan di luar transaksi database; kegagalan (mis. paket sudah dijemput) tidak membatalkan pembatalan pesanan,
+     * hanya dicatat dan dilaporkan agar bisa ditangani manual.
+     */
+    private function cancelCourier(int $orderId, User $user): void
+    {
+        $shipping = app(ShippingService::class);
+        $order = Order::find($orderId);
+        $shipment = $order ? $shipping->activeShipment($order) : null;
+        if (! $shipment) {
+            return;
+        }
+        try {
+            $shipping->cancel($order, 'Pesanan dibatalkan', $user);
+            $this->shippingNotice = 'Pengiriman kurir ikut dibatalkan.';
+        } catch (BiteshipException $e) {
+            $this->shippingNotice = 'PENTING: pengiriman kurir belum berhasil dibatalkan otomatis ('.$e->getMessage().'). Batalkan manual di kartu Pengiriman atau dashboard kurir.';
+            $this->orders->history($order, OrderStatus::Dibatalkan, OrderStatus::Dibatalkan, $user, 'Gagal membatalkan kurir otomatis: '.$e->getMessage());
+            Audit::log('shipping.cancel_failed', $order, null, ['reason' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            report($e);
+            $this->shippingNotice = 'PENTING: pengiriman kurir belum berhasil dibatalkan otomatis. Batalkan manual di kartu Pengiriman atau dashboard kurir.';
+        }
+    }
+
+    private function decide(int $cancellationId, int $refund, ?string $method, ?string $proofPath, User $user): int
+    {
+        return DB::transaction(function () use ($cancellationId, $refund, $method, $proofPath, $user): int {
             $c = $this->pending($cancellationId);
             $order = Order::lockForUpdate()->findOrFail($c->order_id);
 
@@ -109,6 +144,8 @@ class CancellationService
             $order->update(['status' => OrderStatus::Dibatalkan, 'status_changed_at' => now()]);
             $this->orders->history($order, OrderStatus::MenungguPembatalan, OrderStatus::Dibatalkan, $user, "Pembatalan disetujui — {$returned} kitab kembali ke stok".($refund ? ', refund Rp '.number_format($refund, 0, ',', '.') : ''));
             Audit::log('order.cancel', $order, null, ['refund' => $refund, 'method' => $method, 'returned' => $returned]);
+
+            return $order->id;
         });
     }
 

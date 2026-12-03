@@ -102,12 +102,48 @@ class OrderController extends Controller
             ]));
     }
 
+    /** Tambah pembeli baru langsung dari form order (JSON). */
+    public function quickCustomer(Request $request): JsonResponse
+    {
+        $d = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'type' => ['required', Rule::in(['reguler', 'reseller'])],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'address' => ['nullable', 'string', 'max:1000'],
+            'city' => ['nullable', 'string', 'max:120'],
+            'kelurahan' => ['nullable', 'string', 'max:120'],
+            'kecamatan' => ['nullable', 'string', 'max:120'],
+            'kode_pos' => ['nullable', 'string', 'max:10'],
+        ], ['name.required' => 'Isi nama pembeli.']);
+        $c = Customer::create($d);
+        \App\Support\Audit::log('customer.quick_create', $c, null, ['name' => $c->name]);
+
+        return response()->json($c->only('id', 'code', 'name', 'type', 'city', 'phone'), 201);
+    }
+
+    /** Tambah kitab baru langsung dari form order (JSON). Admin dan Owner boleh mengisi harga jual. */
+    public function quickProduct(Request $request): JsonResponse
+    {
+        $d = $request->validate([
+            'title_latin' => ['required', 'string', 'max:255'],
+            'title_ar' => ['nullable', 'string', 'max:255'],
+            'weight_grams' => ['nullable', 'integer', 'min:1', 'max:50000'],
+            'price_regular' => ['required', 'integer', 'min:1', 'max:1000000000'],
+            'price_reseller' => ['required', 'integer', 'min:1', 'max:1000000000'],
+        ], ['title_latin.required' => 'Isi judul kitab.', 'price_regular.required' => 'Isi harga reguler.', 'price_reseller.required' => 'Isi harga reseller.']);
+        $p = Product::create($d + ['price_egp' => 0, 'is_active' => true]);
+        \App\Support\Audit::log('product.quick_create', $p, null, ['sku' => $p->sku, 'title' => $p->title_latin]);
+
+        return response()->json(['id' => $p->id, 'sku' => $p->sku], 201);
+    }
+
     public function store(Request $request, OrderService $orders): RedirectResponse
     {
         $data = $request->validate([
             'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->whereNull('deleted_at')],
             'channel' => ['required', Rule::in(['whatsapp', 'shopee'])],
-            'payment_status' => ['required_if:channel,whatsapp', 'nullable', Rule::in(['unpaid', 'trusted', 'paid'])],
+            // Form tidak lagi memilih pembayaran: WhatsApp selalu "belum bayar" sampai dikonfirmasi lunas.
+            'payment_status' => ['nullable', Rule::in(['unpaid', 'trusted', 'paid'])],
             'shipping_fee' => ['nullable', 'integer', 'min:0'],
             'discount' => ['nullable', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -116,15 +152,16 @@ class OrderController extends Controller
             'items.*.qty' => ['required', 'integer', 'min:1', 'max:10000'],
             // Untuk kitab yang beratnya belum ada di master: diisi di form order, lalu disimpan ke master.
             'items.*.weight_grams' => ['nullable', 'integer', 'min:1', 'max:50000'],
+            // Harga jual boleh diubah saat input order; harga terbaru tersimpan ke master produk.
+            'items.*.unit_price' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
         ], [
             'customer_id.required' => 'Pilih pembeli dulu.',
             'items.required' => 'Tambahkan minimal satu kitab.',
-            'payment_status.required_if' => 'Pilih status pembayaran.',
         ]);
 
         $order = $orders->create([
             ...$data,
-            'payment_status' => $data['payment_status'] ?? 'paid',
+            'payment_status' => $data['channel'] === 'shopee' ? 'paid' : ($data['payment_status'] ?? 'unpaid'),
             'shipping_fee' => $data['shipping_fee'] ?? 0,
             'discount' => $data['discount'] ?? 0,
         ], $request->user());

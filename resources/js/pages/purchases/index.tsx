@@ -81,8 +81,6 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
     const [egpText, setEgpText] = useState('');
     const [rateText, setRateText] = useState('');
     const form = useForm<BuyForm>({ product_id: 0, maktabah_id: '', qty: '', price_egp: '', rate: '', purchased_at: today });
-    const rateForm = useForm({ rate: defaultRate });
-    const [rateEdit, setRateEdit] = useState(rateToText(defaultRate));
 
     const openBuy = (item: NeedItem) => {
         form.clearErrors();
@@ -131,33 +129,17 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                     ]}
                     onChange={setTab}
                 />
-                {isOwner && (
-                    <form
-                        className="ml-auto flex items-center gap-2"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            rateForm.post('/purchases/rate', { preserveScroll: true });
-                        }}
-                    >
-                        <span className="text-ink-2 text-sm">Kurs default</span>
-                        <div className={inputCls + ' flex !h-[42px] w-40 items-center gap-1.5'}>
-                            <span className="text-ink-3 text-sm">Rp</span>
-                            <input
-                                className="num w-full bg-transparent outline-none"
-                                inputMode="decimal"
-                                value={rateEdit}
-                                onChange={(e) => {
-                                    setRateEdit(e.target.value);
-                                    const n = parseDec(e.target.value);
-                                    rateForm.setData('rate', isNaN(n) ? 0 : Math.round(n * 10000));
-                                }}
-                            />
-                        </div>
-                        <Btn size="sm" disabled={rateForm.processing || rateForm.data.rate === defaultRate}>
-                            Simpan
-                        </Btn>
-                    </form>
-                )}
+                <span className="text-ink-2 ml-auto text-sm">
+                    Kurs baku: <b className="num text-ink">{defaultRate ? `Rp ${rateToText(defaultRate)}` : 'belum diatur'}</b>
+                    {isOwner && (
+                        <>
+                            {' · '}
+                            <a href="/shop-settings" className="text-brand font-medium">
+                                ubah
+                            </a>
+                        </>
+                    )}
+                </span>
             </div>
 
             {tab === 'daftar' && (
@@ -371,19 +353,25 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                                 required
                             />
                         </Field>
-                        <Field label="Kurs (Rp per 1 EGP)" error={form.errors.rate}>
-                            <input
-                                className={inputCls + ' num'}
-                                inputMode="decimal"
-                                value={rateText}
-                                onChange={(e) => {
-                                    setRateText(e.target.value);
-                                    const n = parseDec(e.target.value);
-                                    form.setData('rate', isNaN(n) ? '' : Math.round(n * 10000));
-                                }}
-                                required
-                            />
-                        </Field>
+                        {buying?.history ? (
+                            <Field label="Kurs (Rp per 1 EGP)" error={form.errors.rate}>
+                                <input
+                                    className={inputCls + ' num'}
+                                    inputMode="decimal"
+                                    value={rateText}
+                                    onChange={(e) => {
+                                        setRateText(e.target.value);
+                                        const n = parseDec(e.target.value);
+                                        form.setData('rate', isNaN(n) ? '' : Math.round(n * 10000));
+                                    }}
+                                    required
+                                />
+                            </Field>
+                        ) : (
+                            <Field label="Kurs baku" error={form.errors.rate} hint="Diatur Owner di Toko & Invoice.">
+                                <div className={inputCls + ' num bg-soft text-ink-2 flex items-center'}>{defaultRate ? `Rp ${rateToText(defaultRate)}` : 'Belum diatur Owner'}</div>
+                            </Field>
+                        )}
                         <Field label="Tanggal beli" error={form.errors.purchased_at}>
                             <input type="date" className={inputCls} max={today} value={form.data.purchased_at} onChange={(e) => form.setData('purchased_at', e.target.value)} required />
                         </Field>

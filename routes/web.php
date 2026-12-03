@@ -77,6 +77,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
         Route::get('orders/create', [OrderController::class, 'create'])->name('orders.create');
         Route::post('orders', [OrderController::class, 'store'])->middleware('throttle:30,1')->name('orders.store');
+        Route::post('orders/quick/customer', [OrderController::class, 'quickCustomer'])->middleware('throttle:20,1')->name('orders.quick.customer');
+        Route::post('orders/quick/product', [OrderController::class, 'quickProduct'])->middleware('throttle:20,1')->name('orders.quick.product');
         Route::get('orders/lookup/customers', [OrderController::class, 'lookupCustomers'])->name('orders.lookup.customers');
         Route::get('orders/lookup/products', [OrderController::class, 'lookupProducts'])->name('orders.lookup.products');
         Route::get('orders/{order}', [OrderController::class, 'show'])->whereNumber('order')->name('orders.show');

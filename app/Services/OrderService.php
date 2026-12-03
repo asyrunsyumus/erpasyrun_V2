@@ -33,10 +33,14 @@ class OrderService
             // Gabungkan baris kitab yang sama.
             $lines = [];
             $weights = [];
+            $custom = [];
             foreach ($data['items'] as $it) {
                 $lines[$it['product_id']] = ($lines[$it['product_id']] ?? 0) + (int) $it['qty'];
                 if (! empty($it['weight_grams'])) {
                     $weights[$it['product_id']] = (int) $it['weight_grams'];
+                }
+                if (! empty($it['unit_price'])) {
+                    $custom[$it['product_id']] = (int) $it['unit_price'];
                 }
             }
 
@@ -62,7 +66,15 @@ class OrderService
             foreach ($lines as $pid => $qty) {
                 $p = $products[$pid];
                 // Harga dikunci saat order dibuat, sesuai tipe pembeli.
-                $price = $customer->type === 'reseller' ? $p->price_reseller : $p->price_regular;
+                $col = $customer->type === 'reseller' ? 'price_reseller' : 'price_regular';
+                $price = $p->{$col};
+                // Harga diubah di form order → dipakai untuk order ini dan disimpan jadi harga master (semua pembeli tipe ini).
+                if (isset($custom[$pid]) && $custom[$pid] !== (int) $price) {
+                    $old = (int) $price;
+                    $p->{$col} = $price = $custom[$pid];
+                    $p->save();
+                    Audit::log('product.price_from_order', $p, [$col => $old], [$col => $price]);
+                }
                 if ($price <= 0) {
                     throw ValidationException::withMessages(['items' => "Harga {$customer->type} untuk \"{$p->title_latin}\" belum diisi Owner."]);
                 }

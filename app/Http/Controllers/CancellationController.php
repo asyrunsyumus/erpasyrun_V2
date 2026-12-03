@@ -75,7 +75,7 @@ class CancellationController extends Controller
             throw $e;
         }
 
-        return back()->with('success', 'Pembatalan disetujui. Kitab yang sudah ada kembali ke stok Indonesia.');
+        return back()->with('success', 'Pembatalan disetujui. Kitab yang sudah ada kembali ke stok Indonesia.'.($svc->shippingNotice ? ' '.$svc->shippingNotice : ''));
     }
 
     public function reject(Request $request, int $cancellation, CancellationService $svc): RedirectResponse

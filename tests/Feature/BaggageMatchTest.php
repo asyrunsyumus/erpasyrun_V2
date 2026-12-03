@@ -35,6 +35,7 @@ class BaggageMatchTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        \Illuminate\Support\Facades\DB::table('settings')->updateOrInsert(['key' => 'default_rate'], ['value' => '3000000']);
         $this->owner = User::factory()->role(Role::Owner)->create();
         $this->admin = User::factory()->role(Role::Admin)->create();
         $this->mesir = User::factory()->role(Role::Mesir)->create();

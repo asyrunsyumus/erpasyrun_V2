@@ -155,7 +155,15 @@ class PurchaseController extends Controller
 
     public function store(Request $request, PurchaseService $service): RedirectResponse
     {
-        $data = $request->validate($this->rules() + ['product_id' => ['required', 'integer', Rule::exists('products', 'id')]], $this->messages());
+        $rules = $this->rules();
+        unset($rules['rate']); // kurs tidak diisi Tim Mesir: selalu kurs baku dari pengaturan Owner
+        $data = $request->validate($rules + ['product_id' => ['required', 'integer', Rule::exists('products', 'id')]], $this->messages());
+
+        $rate = $this->defaultRate();
+        if ($rate < 10000) {
+            return back()->withErrors(['rate' => 'Kurs baku belum diatur. Minta Owner mengisinya di Toko & Invoice.']);
+        }
+        $data['rate'] = $rate;
 
         $r = $service->record($data, $request->user());
 
