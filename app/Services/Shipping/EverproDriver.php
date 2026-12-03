@@ -12,9 +12,11 @@ use Illuminate\Support\Str;
  * Driver Everpro (Open API 1.0.0, https://developer.everpro.id). Tahap awal: pengiriman tipe DROP
  * (Anda mengantar ke agen kurir), tanpa kurir instan.
  *
- * Alur sesuai dokumentasi: Get Rates (/shipment/v2/rates) → Create Order (/shipment/v1/orders, memakai
- * rate_code + shipment_price) → Generate AWB → Get AWB → label PDF. Nomor referensi (client_order_no)
- * harus unik, dan yang berstatus CANCELED tidak bisa dipakai lagi; ShippingService memberi referensi baru
+ * Alur sesuai dokumentasi PRABAYAR (developer.everpro.id/prepaid): Get Rates (/shipment/v2/rates) →
+ * Create Order V2 (/shipment/v2/orders, memakai rate_code + signed_key + harga dan durasi dari rates) →
+ * Generate AWB → Get AWB → label PDF. Endpoint v1 di halaman utama dokumentasi itu untuk akun pascabayar
+ * dan ditolak (403) untuk akun prabayar. Nomor referensi (client_order_no) diisi supaya callback bisa
+ * dicocokkan; yang berstatus CANCELED tidak bisa dipakai lagi, jadi ShippingService memberi referensi baru
  * pada setiap booking dan disimpan di kolom tracking_id.
  *
  * Catatan: contoh respons cek ongkir di dokumentasi kosong, jadi nama field nama kurir/layanan dibaca
@@ -275,12 +277,19 @@ class EverproDriver implements ShippingDriver
         $ref = (string) $ctx['reference'];
         $price = (int) ($item['price'] ?? $item['shipment_price'] ?? 0);
 
+        // Akun prabayar (POST /shipment/v2/orders): nilai harga, durasi, cashback, surcharge, flat rate,
+        // dan signed_key diambil dari hasil cek ongkir terbaru (signed_key dipakai Everpro untuk memvalidasi order).
         $body = [
             'client_order_no' => $ref,
-            'order_reference_id' => (string) ($ctx['order_number'] ?? $ref),
             'rate_code' => $type,
-            'shipment_price' => (int) ($item['shipment_price'] ?? $price),
-            'insurance_price' => 0,
+            'shipment_price' => $price,
+            'insurance_price' => (int) ($item['insurance_price'] ?? 0),
+            'cashback' => (int) ($item['cashback'] ?? 0),
+            'surcharge' => (int) ($item['surcharge'] ?? 0),
+            'is_flat_rate' => (bool) ($item['is_flat_rate'] ?? false),
+            'is_use_woodpacking' => (bool) ($item['is_use_wood_packing'] ?? false),
+            'min_duration' => max(1, (int) ($item['min_duration'] ?? 1)),
+            'max_duration' => max(1, (int) ($item['max_duration'] ?? 1)),
             'is_use_insurance' => false,
             'is_cod' => false,
             'cod_price' => 0,
@@ -302,11 +311,8 @@ class EverproDriver implements ShippingDriver
             'receiver_postal_code' => preg_replace('/\D/', '', (string) $d['postal_code']),
             'receiver_sub_district_name' => $d['kelurahan'],
         ];
-        if (is_numeric($item['min_duration'] ?? null)) {
-            $body['min_duration'] = (int) $item['min_duration'];
-        }
-        if (is_numeric($item['max_duration'] ?? null)) {
-            $body['max_duration'] = (int) $item['max_duration'];
+        if (! empty($item['signed_key'])) {
+            $body['signed_key'] = (string) $item['signed_key'];
         }
         $this->api->createOrder($body);
 

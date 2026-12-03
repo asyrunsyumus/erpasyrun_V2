@@ -136,10 +136,13 @@ class EverproClient
         return $this->request('POST', '/shipment/v2/rates', $payload)['data'] ?? [];
     }
 
-    /** Buat order. Menurut dokumentasi: POST /shipment/v1/orders (rate_code + shipment_price, tanpa signed_key). */
+    /**
+     * Buat order untuk akun PRABAYAR: POST /shipment/v2/orders (dokumentasi developer.everpro.id/prepaid).
+     * Endpoint v1 (dokumentasi halaman utama) khusus pascabayar dan ditolak untuk akun prabayar (HTTP 403).
+     */
     public function createOrder(array $payload): array
     {
-        return $this->request('POST', '/shipment/v1/orders', $payload);
+        return $this->request('POST', '/shipment/v2/orders', $payload);
     }
 
     public function generateAwb(string $clientOrderNo): array
