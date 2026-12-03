@@ -279,7 +279,7 @@ class EverproTest extends TestCase
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders')
             && $r['rate_code'] === 'SICEPAT_REG' && $r['shipment_price'] === 18000 && $r['signed_key'] === 'sk-SICEPAT_REG' && $r['min_duration'] === 2 && $r['max_duration'] === 3
             && $r['client_order_no'] === $o->number
-            && $r['receiver_phone'] === '081234567890' && $r['shipper_phone'] === '081200000000'
+            && $r['receiver_phone'] === '6281234567890' && $r['shipper_phone'] === '6281200000000'
             && $r['receiver_sub_district_name'] === 'Gubeng' && $r['shipper_sub_district_name'] === 'Denanyar' && $r['shipment_type'] === 'DROP');
         $this->assertSame($o->number, $s->tracking_id, 'referensi Everpro disimpan di tracking_id');
 
@@ -415,7 +415,7 @@ class EverproTest extends TestCase
         // Nomor ditulis 8xxx (tanpa 0) dirapikan menjadi 08xxx.
         $o->customer->update(['name' => 'Ahmad', 'phone' => '812-3456-7890']);
         $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasNoErrors();
-        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && $r['receiver_phone'] === '081234567890');
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && $r['receiver_phone'] === '6281234567890');
     }
 
     public function test_callback_is_hidden_until_key_exists_and_checks_header()

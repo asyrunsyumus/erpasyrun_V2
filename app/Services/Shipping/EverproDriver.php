@@ -122,7 +122,8 @@ class EverproDriver implements ShippingDriver
             throw new BiteshipException("Nomor telepon {$who} tidak bisa dipakai Everpro. Gunakan nomor Indonesia (08… atau 62…), 10–15 digit.");
         }
 
-        return $digits;
+        // Everpro mewajibkan awalan 62 ("receiver phone must starts with 62"): 08… → 628…
+        return str_starts_with($digits, '0') ? '62'.substr($digits, 1) : $digits;
     }
 
     private static function name(?string $raw, string $who): string
