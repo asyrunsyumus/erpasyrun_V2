@@ -2,7 +2,8 @@ import { applyFilters, Btn, ConfirmDelete, EmptyState, ErrorBanner, Field, input
 import ErpLayout from '@/layouts/erp-layout';
 import { rupiah } from '@/lib/format';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { BookOpen, ImagePlus, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { AddStockModal } from '@/components/add-stock';
+import { BookOpen, ImagePlus, PackagePlus, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 interface Product {
@@ -116,6 +117,7 @@ export default function Products({ items, filters, isOwner, categories, maktabah
     const { errors } = usePage().props as { errors: Record<string, string> };
     const [editing, setEditing] = useState<Product | 'new' | null>(null);
     const [deleting, setDeleting] = useState<Product | null>(null);
+    const [stocking, setStocking] = useState<Product | null>(null);
     const [preview, setPreview] = useState<string | null>(null);
 
     const blank: Form = { title_ar: '', title_latin: '', author: '', publisher: '', pentahqiq: '', category: '', weight_grams: '', primary_maktabah_id: '', alt_maktabah_ids: [], is_active: true, price_egp: '', price_regular: '', price_reseller: '', photo: null };
@@ -222,6 +224,9 @@ export default function Products({ items, filters, isOwner, categories, maktabah
                         <td className="text-right">{p.price_regular ? rupiah(p.price_regular) : <span className="text-warn text-[13px]">belum diisi</span>}</td>
                         <td className="text-right">{p.price_reseller ? rupiah(p.price_reseller) : <span className="text-warn text-[13px]">belum diisi</span>}</td>
                         <td className="text-right whitespace-nowrap">
+                            <Btn size="sm" variant="ghost" onClick={() => setStocking(p)} aria-label="Tambah stok" title="Tambah stok ready">
+                                <PackagePlus className="size-4" />
+                            </Btn>
                             <Btn size="sm" variant="ghost" onClick={() => open(p)} aria-label="Ubah">
                                 <Pencil className="size-4" />
                             </Btn>
@@ -235,6 +240,7 @@ export default function Products({ items, filters, isOwner, categories, maktabah
                 ))}
             </Table>
             <Pager page={items} />
+            <AddStockModal open={stocking !== null} onClose={() => setStocking(null)} product={stocking} isOwner={isOwner} />
 
             <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'Tambah kitab' : 'Ubah kitab'} wide>
                 <form onSubmit={submit} className="grid gap-4">

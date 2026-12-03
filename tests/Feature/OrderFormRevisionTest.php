@@ -127,6 +127,25 @@ class OrderFormRevisionTest extends TestCase
         $this->assertSame(3100000, (int) DB::table('purchases')->value('rate'));
     }
 
+    public function test_add_ready_stock_is_logged_and_respects_roles_and_cost()
+    {
+        $p = $this->product();
+        $gudang = User::factory()->role(Role::Gudang)->create();
+
+        $this->actingAs($this->mesir)->post("/products/{$p->id}/stock", ['qty' => 5, 'unit_cost' => 99999])->assertSessionHasNoErrors();
+        // Bukan Owner: modal diabaikan.
+        $this->assertSame(0, (int) DB::table('stock_movements')->where('type', 'tambah_stok')->value('unit_cost_idr'));
+        $this->assertSame(5, (int) DB::table('product_stock')->where('product_id', $p->id)->value('qty'));
+
+        $this->actingAs($this->owner)->post("/products/{$p->id}/stock", ['qty' => 5, 'unit_cost' => 50000, 'note' => 'stok lama'])->assertSessionHasNoErrors();
+        $this->assertSame(10, (int) DB::table('product_stock')->where('product_id', $p->id)->value('qty'));
+        $this->assertSame(50000, (int) DB::table('product_stock')->where('product_id', $p->id)->value('avg_cost_idr'));
+        $this->assertSame(2, DB::table('stock_movements')->where('type', 'tambah_stok')->count());
+
+        $this->actingAs($this->admin)->post("/products/{$p->id}/stock", ['qty' => 0])->assertSessionHasErrors('qty');
+        $this->actingAs($gudang)->post("/products/{$p->id}/stock", ['qty' => 1])->assertForbidden();
+    }
+
     public function test_rate_setting_is_shown_on_shop_settings_for_owner()
     {
         $this->actingAs($this->owner)->post('/purchases/rate', ['rate' => 3150000])->assertSessionHasNoErrors();

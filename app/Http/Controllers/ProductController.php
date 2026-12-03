@@ -131,6 +131,23 @@ class ProductController extends Controller
         return $product;
     }
 
+    /** Tambah stok ready (kitab yang sudah ada fisiknya di Indonesia) tanpa lewat belanja Mesir. Tercatat di buku stok. */
+    public function addStock(Request $request, Product $product, \App\Services\StockLedger $ledger): RedirectResponse
+    {
+        $d = $request->validate([
+            'qty' => ['required', 'integer', 'min:1', 'max:100000'],
+            'unit_cost' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'note' => ['nullable', 'string', 'max:200'],
+        ], ['qty.min' => 'Jumlah minimal 1.', 'qty.required' => 'Isi jumlah stok.']);
+
+        // Modal per kitab hanya diisi Owner (mempengaruhi HPP); selain itu dibiarkan 0 = rata-rata modal tidak berubah.
+        $cost = $request->user()->isOwner() ? (int) ($d['unit_cost'] ?? 0) : 0;
+        $ledger->move($product->id, (int) $d['qty'], 'tambah_stok', $request->user()->id, $cost, 'product', $product->id, $d['note'] ?? 'Tambah stok ready');
+        Audit::log('stock.add', $product, null, ['qty' => (int) $d['qty'], 'unit_cost' => $cost]);
+
+        return back()->with('success', "Stok {$product->title_latin} bertambah {$d['qty']}.");
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $p = $this->save($request, new Product);

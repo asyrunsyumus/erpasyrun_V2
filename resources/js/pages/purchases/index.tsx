@@ -1,4 +1,5 @@
-import { Btn, Field, inputCls, Modal, PageHeader, Segmented } from '@/components/erp';import ErpLayout from '@/layouts/erp-layout';
+import { Btn, Field, inputCls, Modal, PageHeader, Segmented } from '@/components/erp';import { AddStockModal } from '@/components/add-stock';
+import ErpLayout from '@/layouts/erp-layout';
 import { rupiah } from '@/lib/format';
 import { Head, useForm } from '@inertiajs/react';
 import { BookOpen, FileDown, Pencil, Plus, Store } from 'lucide-react';
@@ -75,6 +76,7 @@ type BuyForm = { product_id: number; maktabah_id: number | ''; qty: number | '';
 
 export default function Purchases({ groups, history, maktabahs, defaultRate, isOwner, today, restocks, products }: Props & { restocks: (NeedItem & { id: number })[]; products: { id: number; sku: string; title_latin: string; title_ar: string | null }[] }) {
     const [restockOpen, setRestockOpen] = useState(false);
+    const [addStockOpen, setAddStockOpen] = useState(false);
     const restockForm = useForm({ product_id: '' as number | '', qty: '' as number | '' });
     const [tab, setTab] = useState<'daftar' | 'riwayat'>('daftar');
     const [buying, setBuying] = useState<{ item?: NeedItem; history?: HistoryRow } | null>(null);
@@ -129,6 +131,9 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                     ]}
                     onChange={setTab}
                 />
+                <Btn size="sm" onClick={() => setAddStockOpen(true)}>
+                    + Tambah stok ready
+                </Btn>
                 <span className="text-ink-2 ml-auto text-sm">
                     Kurs baku: <b className="num text-ink">{defaultRate ? `Rp ${rateToText(defaultRate)}` : 'belum diatur'}</b>
                     {isOwner && (
@@ -271,6 +276,7 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                 </div>
             )}
 
+            <AddStockModal open={addStockOpen} onClose={() => setAddStockOpen(false)} products={products} isOwner={isOwner} />
             <Modal open={restockOpen} onClose={() => setRestockOpen(false)} title="Tambah restok gudang" description="Stok yang ingin diisi dari Mesir. Tim Mesir akan melihatnya di daftar belanja.">
                 <form
                     className="grid gap-4"

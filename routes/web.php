@@ -102,6 +102,8 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
     });
 
+    Route::post('products/{product}/stock', [ProductController::class, 'addStock'])->whereNumber('product')->middleware(['role:owner,admin,mesir', 'throttle:60,1'])->name('products.stock.add');
+
     // Foto kitab: semua peran yang login boleh melihat (Tim Mesir & Gudang mencocokkan fisik kitab).
     Route::get('products/{product}/photo', [ProductController::class, 'photo'])->name('products.photo');
 
