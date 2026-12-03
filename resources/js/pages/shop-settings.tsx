@@ -93,6 +93,9 @@ interface ShippingValues {
     provider: 'biteship' | 'everpro';
     everpro: EverproValues;
     has_key: boolean;
+    has_key_test: boolean;
+    has_key_live: boolean;
+    env: 'test' | 'live';
     mode: string | null;
     origin_name: string;
     origin_phone: string;
@@ -258,12 +261,19 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
     const { errors } = usePage().props as unknown as { errors: Record<string, string> };
     const form = useForm({
         api_key: '',
+        env: s.env,
         origin_name: s.origin_name,
         origin_phone: s.origin_phone,
         origin_address: s.origin_address,
         origin_postal_code: s.origin_postal_code,
         couriers: s.couriers,
     });
+    // Kunci yang ditempel menentukan slotnya dari awalan: biteship_live. = produksi, selain itu uji coba.
+    const pasted = form.data.api_key.startsWith('biteship_live.') ? 'live' : form.data.api_key ? 'test' : null;
+    const modes = [
+        { key: 'test' as const, name: 'Uji coba', has: s.has_key_test || pasted === 'test' },
+        { key: 'live' as const, name: 'Produksi', has: s.has_key_live || pasted === 'live' },
+    ];
     return (
         <div className="@container grid gap-5">
             <p className="text-ink-2 text-sm">Cek ongkir dan booking kurir langsung dari halaman order.</p>
@@ -274,12 +284,30 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
                     form.put('/shop-settings/shipping', { preserveScroll: true, onSuccess: () => form.setData('api_key', '') });
                 }}
             >
+                <Field label="Mode yang dipakai" error={form.errors.env} hint="Kunci uji coba dan produksi disimpan terpisah, jadi bisa berpindah kapan saja tanpa memasukkan ulang.">
+                    <div className="grid gap-2 @lg:grid-cols-2">
+                        {modes.map((m) => (
+                            <label key={m.key} className={'flex items-center gap-3 rounded-xl border p-3 ' + (m.has ? 'cursor-pointer ' : 'opacity-60 ') + (form.data.env === m.key ? 'border-brand bg-brand-soft' : 'border-line')}>
+                                <input type="radio" name="biteship_env" className="accent-[var(--brand)]" disabled={!m.has} checked={form.data.env === m.key} onChange={() => form.setData('env', m.key)} />
+                                <span className="min-w-0 flex-1">
+                                    <b className="block font-medium">{m.name}</b>
+                                    <small className={m.has ? 'text-ok' : 'text-warn'}>{m.has ? 'Kunci sudah diisi' : 'Belum diisi'}</small>
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+                </Field>
+                {form.data.env === 'live' && (
+                    <p className="bg-warn-soft text-warn rounded-xl p-3 text-[13px]">
+                        Mode produksi: booking memanggil kurir sungguhan dan memakai saldo Biteship. Pastikan Order API produksi sudah diaktifkan di dashboard Biteship.
+                    </p>
+                )}
                 <Field
                     label="API key Biteship"
                     error={form.errors.api_key}
-                    hint={s.has_key ? 'Sudah tersimpan (terenkripsi). Kosongkan bila tidak ingin mengganti.' : 'Awalan biteship_test. untuk uji coba, biteship_live. untuk produksi.'}
+                    hint="Tempel kunci uji coba (biteship_test.) atau produksi (biteship_live.); otomatis disimpan ke slot yang sesuai. Kosongkan bila tidak ingin mengganti."
                 >
-                    <input type="password" autoComplete="off" className={inputCls} value={form.data.api_key} onChange={(e) => form.setData('api_key', e.target.value.trim())} placeholder={s.has_key ? '••••••••••••' : 'biteship_test.…'} />
+                    <input type="password" autoComplete="off" className={inputCls} value={form.data.api_key} onChange={(e) => form.setData('api_key', e.target.value.trim())} placeholder="biteship_test.… atau biteship_live.…" />
                 </Field>
                 <div className="grid gap-4 @lg:grid-cols-2">
                     <Field label="Nama pengirim (asal)" error={form.errors.origin_name}>
@@ -330,6 +358,7 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
                         </div>
                     </dl>
                     <p className="text-ink-3 mt-2 text-[12.5px]">Event: order.status, order.price, order.waybill_id.</p>
+                    <p className="text-ink-3 mt-1 text-[12.5px]">Webhook di Biteship dipasang per mode. Pasang lagi dengan nilai yang sama saat Mode Testing di dashboard Biteship dimatikan (produksi).</p>
                 </div>
             )}
         </div>

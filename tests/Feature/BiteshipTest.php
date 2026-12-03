@@ -79,13 +79,65 @@ class BiteshipTest extends TestCase
         $this->actingAs($this->owner)->put('/shop-settings/shipping', ['api_key' => 'sembarang'])->assertSessionHasErrors('api_key');
 
         $this->configure();
-        $raw = (string) DB::table('settings')->where('key', 'biteship_api_key')->value('value');
+        $raw = (string) DB::table('settings')->where('key', 'biteship_api_key_test')->value('value');
         $this->assertNotSame('', $raw);
         $this->assertStringNotContainsString('abc123secret', $raw);
 
         $res = $this->actingAs($this->owner)->get('/shop-settings')->assertOk();
         $this->assertStringNotContainsString('abc123secret', $res->getContent());
         $res->assertInertia(fn ($p) => $p->where('shipping.has_key', true)->where('shipping.mode', 'uji coba')->where('shipping.origin_postal_code', '61419'));
+    }
+
+    public function test_test_and_live_keys_are_stored_separately_and_mode_switches_without_losing_either()
+    {
+        $this->fakeApi();
+        $live = 'biteship_live.zzz999secret';
+        $this->configure(); // kunci uji coba pertama → mode awal uji coba
+        $api = fn () => app(\App\Services\Biteship::class);
+        $this->assertSame('test', $api()->env());
+
+        // Kunci produksi ditambahkan; mode tetap uji coba sampai Owner memilih.
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['api_key' => $live])->assertSessionHasNoErrors();
+        foreach (['biteship_api_key_test' => 'abc123secret', 'biteship_api_key_live' => 'zzz999secret'] as $k => $plain) {
+            $raw = (string) DB::table('settings')->where('key', $k)->value('value');
+            $this->assertNotSame('', $raw);
+            $this->assertStringNotContainsString($plain, $raw);
+        }
+        $this->assertSame('test', $api()->env());
+        $this->assertSame(self::KEY, $api()->key());
+
+        // Pindah ke produksi: Tes koneksi memakai kunci produksi, kunci uji coba tetap tersimpan.
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['env' => 'live'])->assertSessionHasNoErrors();
+        $this->assertSame($live, $api()->key());
+        $this->assertFalse($api()->isTest());
+        $this->actingAs($this->owner)->post('/shop-settings/shipping/test')->assertSessionHas('success', fn ($m) => str_contains($m, 'produksi'));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/v1/couriers') && $r->hasHeader('authorization', $live));
+
+        // Kembali ke uji coba semudah memilihnya.
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['env' => 'test'])->assertSessionHasNoErrors();
+        $this->assertSame(self::KEY, $api()->key());
+        $this->assertTrue($api()->isTest());
+        $this->actingAs($this->owner)->get('/shop-settings')->assertInertia(fn ($p) => $p->where('shipping.has_key_test', true)->where('shipping.has_key_live', true)->where('shipping.env', 'test'));
+    }
+
+    public function test_cannot_switch_to_a_mode_without_its_key_and_legacy_single_key_still_works()
+    {
+        // Data lama di server: satu kunci terenkripsi di baris biteship_api_key.
+        DB::table('settings')->insert(['key' => 'biteship_api_key', 'value' => \Illuminate\Support\Facades\Crypt::encryptString(self::KEY), 'created_at' => now(), 'updated_at' => now()]);
+        $api = app(\App\Services\Biteship::class);
+        $this->assertTrue($api->configured());
+        $this->assertSame('test', $api->env());
+        $this->assertSame(self::KEY, $api->key());
+
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['env' => 'live'])->assertSessionHasErrors('env');
+        $this->assertSame('test', app(\App\Services\Biteship::class)->env());
+        $this->actingAs($this->admin)->put('/shop-settings/shipping', ['env' => 'live'])->assertForbidden();
+
+        // Menambah kunci produksi tidak memindahkan mode dari uji coba dengan sendirinya.
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['api_key' => 'biteship_live.xyz789'])->assertSessionHasNoErrors();
+        $this->assertSame('test', app(\App\Services\Biteship::class)->env());
+        $this->assertSame(self::KEY, app(\App\Services\Biteship::class)->key());
+        $this->assertTrue(app(\App\Services\Biteship::class)->hasKey('live'));
     }
 
     public function test_empty_key_keeps_the_saved_one()

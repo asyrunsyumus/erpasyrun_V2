@@ -4,7 +4,7 @@ namespace App\Services;
 
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Crypt;
+use App\Support\Settings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
@@ -19,25 +19,59 @@ class Biteship
         return DB::table('settings')->where('key', $key)->value('value');
     }
 
-    public static function saveKey(string $plain): void
+    /** Mode sebuah kunci dari awalannya: biteship_live. = produksi, selain itu uji coba. */
+    public static function envOfKey(string $plain): string
     {
-        DB::table('settings')->updateOrInsert(
-            ['key' => 'biteship_api_key'],
-            ['value' => Crypt::encryptString($plain), 'updated_at' => now(), 'created_at' => now()],
-        );
+        return str_starts_with($plain, 'biteship_live.') ? 'live' : 'test';
+    }
+
+    /** Kunci uji coba dan produksi disimpan terpisah (terenkripsi), jadi pindah mode tidak menghilangkan salah satunya. */
+    public static function saveKey(string $plain): string
+    {
+        $env = self::envOfKey($plain);
+        Settings::putSecret('biteship_api_key_'.$env, $plain);
+        if (! in_array(Settings::get('biteship_env'), ['test', 'live'], true)) {
+            // Mode awal: mode kunci tunggal lama bila ada (agar menambah kunci produksi tidak memindahkan mode
+            // sendiri), selain itu mode kunci pertama.
+            $legacy = Settings::secret('biteship_api_key');
+            Settings::put('biteship_env', $legacy ? self::envOfKey($legacy) : $env);
+        }
+
+        return $env;
+    }
+
+    /** Kunci untuk satu mode. Kunci tunggal dari versi lama dibaca sesuai awalannya. */
+    public function keyFor(string $env): ?string
+    {
+        $k = Settings::secret('biteship_api_key_'.$env);
+        if ($k) {
+            return $k;
+        }
+        $legacy = Settings::secret('biteship_api_key');
+
+        return $legacy && self::envOfKey($legacy) === $env ? $legacy : null;
+    }
+
+    public function hasKey(string $env): bool
+    {
+        return $this->keyFor($env) !== null;
+    }
+
+    /** Mode yang dipakai sekarang: 'test' atau 'live'. */
+    public function env(): string
+    {
+        $e = Settings::get('biteship_env');
+        if (in_array($e, ['test', 'live'], true)) {
+            return $e;
+        }
+        $legacy = Settings::secret('biteship_api_key');
+
+        return $legacy ? self::envOfKey($legacy) : 'test';
     }
 
     public function key(): ?string
     {
-        $raw = self::setting('biteship_api_key');
-        if (! $raw) {
-            return null;
-        }
-        try {
-            return Crypt::decryptString($raw);
-        } catch (\Throwable) {
-            return null;
-        }
+        return $this->keyFor($this->env());
     }
 
     public function configured(): bool
@@ -47,7 +81,7 @@ class Biteship
 
     public function isTest(): bool
     {
-        return str_starts_with((string) $this->key(), 'biteship_test.');
+        return $this->env() === 'test';
     }
 
     private function http(): PendingRequest

@@ -27,6 +27,9 @@ class ShippingSettingsController extends Controller
         return [
             'provider' => Settings::get('shipping_provider', 'biteship') === 'everpro' ? 'everpro' : 'biteship',
             'has_key' => $api->configured(),
+            'has_key_test' => $api->hasKey('test'),
+            'has_key_live' => $api->hasKey('live'),
+            'env' => $api->env(),
             'mode' => $api->configured() ? ($api->isTest() ? 'uji coba' : 'produksi') : null,
             'origin_name' => $bs('origin_name'),
             'origin_phone' => $bs('origin_phone'),
@@ -71,7 +74,7 @@ class ShippingSettingsController extends Controller
 
     // ------------------------------------------------------------ Biteship
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, Biteship $api): RedirectResponse
     {
         // Kode kurir: huruf kecil, tanpa spasi ("SiCepat, JNE" → "sicepat,jne").
         if ($request->has('couriers')) {
@@ -80,6 +83,7 @@ class ShippingSettingsController extends Controller
 
         $d = $request->validate([
             'api_key' => ['nullable', 'string', 'max:400', 'regex:/^biteship_(test|live)\./'],
+            'env' => ['nullable', 'in:test,live'],
             'origin_name' => ['nullable', 'string', 'max:120'],
             'origin_phone' => ['nullable', 'string', 'max:40'],
             'origin_address' => ['nullable', 'string', 'max:500'],
@@ -94,15 +98,22 @@ class ShippingSettingsController extends Controller
         foreach (self::BITESHIP_KEYS as $k) {
             Settings::put($k, $d[Str::after($k, 'biteship_')] ?? null);
         }
-        // Key kosong = pertahankan yang tersimpan.
+        // Key kosong = pertahankan yang tersimpan. Kunci uji coba dan produksi disimpan terpisah.
         if (! empty($d['api_key'])) {
-            Biteship::saveKey($d['api_key']);
+            Biteship::saveKey(trim($d['api_key']));
+        }
+        // Pindah mode hanya ke mode yang kuncinya sudah ada.
+        if (! empty($d['env']) && $d['env'] !== $api->env()) {
+            if (! $api->hasKey($d['env'])) {
+                return back()->withErrors(['env' => 'Kunci '.($d['env'] === 'live' ? 'produksi' : 'uji coba').' belum diisi, jadi belum bisa dipakai.']);
+            }
+            Settings::put('biteship_env', $d['env']);
         }
         // Rahasia webhook dibuat sekali, otomatis.
         if (! Settings::get('biteship_webhook_secret')) {
             Settings::put('biteship_webhook_secret', Str::random(40));
         }
-        Audit::log('settings.biteship', null, null, ['key_changed' => ! empty($d['api_key'])] + collect($d)->except('api_key')->all());
+        Audit::log('settings.biteship', null, null, ['key_changed' => ! empty($d['api_key']), 'env' => $api->env()] + collect($d)->except('api_key')->all());
 
         return back()->with('success', 'Pengaturan pengiriman disimpan.');
     }
