@@ -65,7 +65,7 @@ class EverproClient
         } catch (ConnectionException) {
             throw new BiteshipException('Tidak bisa terhubung ke Everpro. Coba lagi sebentar lagi.');
         }
-        $body = $this->check($res, 'Client Key atau Client Secret Everpro ditolak. Periksa kembali di Toko & Invoice.');
+        $body = $this->check($res, 'Client Key atau Client Secret Everpro ditolak. Periksa kembali di Toko & Invoice.', 'POST /auth/v1/token');
         $token = $body['data']['token'] ?? null;
         if (! $token) {
             throw new BiteshipException('Everpro tidak mengembalikan token.');
@@ -76,7 +76,7 @@ class EverproClient
     }
 
     /** @return array<string, mixed> */
-    private function check(Response $r, ?string $authMessage = null): array
+    private function check(Response $r, ?string $authMessage = null, string $where = ''): array
     {
         $body = $r->json() ?? [];
         $errors = is_array($body['errors'] ?? null) ? $body['errors'] : [];
@@ -84,11 +84,14 @@ class EverproClient
         if ($r->successful() && ! $errors && in_array($statusText, ['success', 'ok'], true)) {
             return $body;
         }
-        if (in_array($r->status(), [401, 403], true)) {
-            throw new BiteshipException($authMessage ?? 'Akses ke Everpro ditolak. Periksa kunci di Toko & Invoice.');
-        }
         $msg = $errors[0]['message'] ?? $body['message'] ?? null;
-        throw new BiteshipException($msg ? (string) $msg : 'Everpro tidak merespons dengan benar (HTTP '.$r->status().').');
+        $where = '[HTTP '.$r->status().($where !== '' ? ' · '.$where : '').']';
+
+        if (in_array($r->status(), [401, 403], true)) {
+            // Sertakan pesan asli Everpro dan endpoint-nya supaya penyebabnya (akses belum aktif, kunci salah, dll.) terlihat.
+            throw new BiteshipException(trim(($authMessage ?? 'Akses ke Everpro ditolak.').($msg ? ' Pesan Everpro: '.$msg.'.' : '').' '.$where));
+        }
+        throw new BiteshipException(trim(($msg ? (string) $msg : 'Everpro tidak merespons dengan benar.').' '.$where));
     }
 
     /** @return array<string, mixed> */
@@ -104,7 +107,7 @@ class EverproClient
             return $this->request($method, $path, $data, true); // token kedaluwarsa: minta token baru sekali
         }
 
-        return $this->check($res);
+        return $this->check($res, null, $method.' '.$path);
     }
 
     private static function seg(string $v): string

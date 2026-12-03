@@ -64,7 +64,7 @@ class EverproTest extends TestCase
         return Order::latest('id')->first();
     }
 
-    private function fakeApi(bool $awbReady = true, bool $generateFails = false): void
+    private function fakeApi(bool $awbReady = true, bool $generateFails = false, bool $createFails = false): void
     {
         $rate = fn (string $code, int $price, string $name) => ['rate_code' => $code, 'signed_key' => "sk-{$code}", 'price' => $price, 'shipment_price' => $price, 'insurance_price' => 0, 'cashback' => 0, 'surcharge' => 0, 'min_duration' => 2, 'max_duration' => 3, 'is_flat_rate' => false, 'logistic_name' => $name, 'logistic_code' => strtolower($name)];
         Http::fake([
@@ -75,7 +75,9 @@ class EverproTest extends TestCase
                 'instant' => [$rate('GOJEK_INSTANT', 20000, 'Gojek')],
             ]]),
             // Dokumentasi Everpro: POST /shipment/v1/orders, respons berupa objek biasa tanpa pembungkus data.
-            self::HOST.'/shipment/v1/orders' => Http::response(['actual_price' => 18000, 'actual_insurance_price' => 0, 'client_order_no' => 'x', 'requested_price' => 18000]),
+            self::HOST.'/shipment/v1/orders' => $createFails
+                ? Http::response(['status' => 'error', 'errors' => [['code' => 'forbidden', 'message' => 'create order access is not enabled']]], 403)
+                : Http::response(['actual_price' => 18000, 'actual_insurance_price' => 0, 'client_order_no' => 'x', 'requested_price' => 18000]),
             self::HOST.'/shipment/v1/orders/*/generate' => $generateFails
                 ? Http::response(['status' => 'error', 'errors' => [['code' => 'x', 'message' => 'Akses generate AWB belum aktif']]], 400)
                 : Http::response(['status' => 'success', 'data' => null]),
@@ -149,7 +151,27 @@ class EverproTest extends TestCase
     {
         Http::fake([self::HOST.'/auth/v1/token' => Http::response(['status' => 'error', 'errors' => [['code' => 'x', 'message' => 'bad']]], 401)]);
         $this->configure();
-        $this->actingAs($this->owner)->post('/shop-settings/shipping/everpro/test')->assertSessionHasErrors(['everpro' => 'Client Key atau Client Secret Everpro ditolak. Periksa kembali di Toko & Invoice.']);
+        $this->actingAs($this->owner)->post('/shop-settings/shipping/everpro/test')->assertSessionHasErrors('everpro');
+        $msg = session('errors')->first('everpro');
+        $this->assertStringContainsString('Client Key atau Client Secret Everpro ditolak', $msg);
+        $this->assertStringContainsString('Pesan Everpro: bad', $msg);
+        $this->assertStringContainsString('HTTP 401', $msg);
+    }
+
+    public function test_forbidden_on_create_order_shows_everpros_own_message_and_endpoint()
+    {
+        Storage::fake('local');
+        $this->fakeApi(createFails: true); // token dan cek ongkir lolos, endpoint buat order menolak akses
+        $this->configure();
+        $o = $this->order();
+        $o->update(['status' => OrderStatus::SiapPacking]);
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasErrors('shipping');
+        $msg = session('errors')->first('shipping');
+        $this->assertStringContainsString('create order access is not enabled', $msg);
+        $this->assertStringContainsString('HTTP 403', $msg);
+        $this->assertStringContainsString('POST /shipment/v1/orders', $msg);
+        $this->assertSame(0, Shipment::count());
     }
 
     public function test_rates_use_kg_postal_and_kelurahan_and_skip_instant()
