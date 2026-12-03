@@ -23,10 +23,10 @@ function xsrf(): string {
 }
 
 /**
- * Cek ongkir Biteship dari form Order baru (sebelum order disimpan).
+ * Cek ongkir dari form Order baru (sebelum order disimpan), lewat penyedia pengiriman yang aktif.
  * Memilih satu layanan hanya mengisi kolom Ongkir; booking dilakukan nanti di halaman order.
  */
-export function OrderQuote({ customerId, lines, onPick }: { customerId: number | null; lines: QuoteLine[]; onPick: (price: number) => void }) {
+export function OrderQuote({ customerId, lines, onPick, provider }: { customerId: number | null; lines: QuoteLine[]; onPick: (price: number) => void; provider: string }) {
     const [rates, setRates] = useState<Rate[] | null>(null);
     const [pick, setPick] = useState('');
     const [loading, setLoading] = useState(false);
@@ -75,7 +75,7 @@ export function OrderQuote({ customerId, lines, onPick }: { customerId: number |
     return (
         <section className={'card ' + (customerId && lines.length ? '' : 'pointer-events-none opacity-50')}>
             <div className="mb-3 flex items-center gap-2">
-                <h3 className="flex-1 text-base font-semibold">4. Ongkir (Biteship)</h3>
+                <h3 className="flex-1 text-base font-semibold">4. Ongkir ({provider})</h3>
                 <Btn type="button" size="sm" onClick={load} disabled={loading || !customerId || lines.length === 0}>
                     <Truck className="size-4" /> {loading ? 'Mengecek…' : rates ? 'Cek ulang' : 'Cek ongkir'}
                 </Btn>

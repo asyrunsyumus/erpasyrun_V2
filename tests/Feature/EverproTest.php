@@ -186,6 +186,17 @@ class EverproTest extends TestCase
             ->assertStatus(422)->assertJsonPath('message', fn ($m) => str_contains($m, 'Kelurahan'));
     }
 
+    public function test_new_order_form_names_the_active_provider()
+    {
+        $this->fakeApi();
+        $this->configure(); // Everpro aktif
+        $this->actingAs($this->admin)->get('/orders/create')->assertInertia(fn ($p) => $p->where('shipping_enabled', true)->where('shipping_provider', 'Everpro'));
+
+        $this->actingAs($this->owner)->put('/shop-settings/shipping', ['api_key' => 'biteship_test.abc'])->assertSessionHasNoErrors();
+        $this->actingAs($this->owner)->put('/shop-settings/shipping/provider', ['provider' => 'biteship'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->get('/orders/create')->assertInertia(fn ($p) => $p->where('shipping_provider', 'Biteship'));
+    }
+
     public function test_booking_rechecks_rate_then_saves_waybill_and_attaches_label_for_warehouse()
     {
         Storage::fake('local');

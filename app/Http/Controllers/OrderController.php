@@ -62,7 +62,9 @@ class OrderController extends Controller
 
     public function create(): Response
     {
-        return Inertia::render('orders/create', ['shipping_enabled' => app(\App\Services\ShippingService::class)->enabled()]);
+        $shipping = app(\App\Services\ShippingService::class);
+
+        return Inertia::render('orders/create', ['shipping_enabled' => $shipping->enabled(), 'shipping_provider' => $shipping->driver()->label()]);
     }
 
     /** Pencarian customer untuk form order. */
