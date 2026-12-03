@@ -122,8 +122,10 @@ class EverproClient
     public function logistics(): array
     {
         $data = $this->request('GET', '/shipment/v1/logistics')['data'] ?? [];
+        // Dokumentasi: data = { logistics: [...] }. Daftar polos juga diterima.
+        $list = is_array($data) && array_key_exists('logistics', $data) ? $data['logistics'] : $data;
 
-        return is_array($data) ? $data : [];
+        return is_array($list) ? array_values($list) : [];
     }
 
     public function rates(array $payload): array
@@ -131,9 +133,10 @@ class EverproClient
         return $this->request('POST', '/shipment/v2/rates', $payload)['data'] ?? [];
     }
 
+    /** Buat order. Menurut dokumentasi: POST /shipment/v1/orders (rate_code + shipment_price, tanpa signed_key). */
     public function createOrder(array $payload): array
     {
-        return $this->request('POST', '/shipment/v2/orders', $payload);
+        return $this->request('POST', '/shipment/v1/orders', $payload);
     }
 
     public function generateAwb(string $clientOrderNo): array

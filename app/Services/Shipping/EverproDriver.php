@@ -8,10 +8,16 @@ use App\Support\Settings;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Driver Everpro. Tahap awal: pengiriman tipe DROP (Anda mengantar ke agen kurir), tanpa kurir instan.
+ * Driver Everpro (Open API 1.0.0, https://developer.everpro.id). Tahap awal: pengiriman tipe DROP
+ * (Anda mengantar ke agen kurir), tanpa kurir instan.
  *
- * Catatan: nama beberapa field di respons cek ongkir (nama kurir/layanan) belum bisa dipastikan dari
- * dokumentasi, jadi dibaca dengan beberapa kemungkinan nama dan harus diverifikasi di sandbox.
+ * Alur sesuai dokumentasi: Get Rates (/shipment/v2/rates) → Create Order (/shipment/v1/orders, memakai
+ * rate_code + shipment_price) → Generate AWB → Get AWB → label PDF. Nomor referensi (client_order_no)
+ * harus unik, dan yang berstatus CANCELED tidak bisa dipakai lagi; ShippingService memberi referensi baru
+ * pada setiap booking dan disimpan di kolom tracking_id.
+ *
+ * Catatan: contoh respons cek ongkir di dokumentasi kosong, jadi nama field nama kurir/layanan dibaca
+ * dengan beberapa kemungkinan nama dan harus diverifikasi di sandbox.
  */
 class EverproDriver implements ShippingDriver
 {
@@ -87,8 +93,32 @@ class EverproDriver implements ShippingDriver
         return ['grams' => $grams, 'value' => $value, 'desc' => mb_substr(implode(', ', $names), 0, 100)];
     }
 
-    /** Permintaan cek ongkir; juga dipakai ulang saat booking untuk mendapatkan signed_key segar. */
-    private function ratesPayload(array $ctx, array $o): array
+    /** Everpro menerima nomor Indonesia saja: +62…, 62…, atau 08…, 10–15 karakter. */
+    private static function phone(?string $raw, string $who): string
+    {
+        $digits = preg_replace('/\D/', '', (string) $raw);
+        if (str_starts_with($digits, '8')) {
+            $digits = '0'.$digits;
+        }
+        if (! preg_match('/^(0|62)8\d+$/', $digits) || strlen($digits) < 10 || strlen($digits) > 15) {
+            throw new BiteshipException("Nomor telepon {$who} tidak bisa dipakai Everpro. Gunakan nomor Indonesia (08… atau 62…), 10–15 digit.");
+        }
+
+        return $digits;
+    }
+
+    private static function name(?string $raw, string $who): string
+    {
+        $n = trim((string) $raw);
+        if (mb_strlen($n) < 3) {
+            throw new BiteshipException("Nama {$who} minimal 3 karakter untuk Everpro. Lengkapi dulu namanya.");
+        }
+
+        return mb_substr($n, 0, 100);
+    }
+
+    /** Permintaan cek ongkir; saat booking dibatasi ke satu rate_code untuk mendapatkan harga terbaru. */
+    private function ratesPayload(array $ctx, array $o, ?array $rateCodes = null): array
     {
         $d = $ctx['destination'];
         $postal = preg_replace('/\D/', '', (string) ($d['postal_code'] ?? ''));
@@ -110,22 +140,24 @@ class EverproDriver implements ShippingDriver
             'package_type_id' => (int) Settings::get('everpro_package_type_id', '1'),
             'shipment_type' => 'DROP',
             'is_cod' => false,
-            'cod_price' => 0,
             'is_use_insurance' => false,
-            'item_price' => $t['value'],
+            'item_price' => max(1, $t['value']),
         ];
         $codes = array_values(array_filter(array_map('trim', explode(',', (string) Settings::get('everpro_couriers')))));
         if ($codes) {
             $payload['logistic_codes'] = $codes;
+        }
+        if ($rateCodes) {
+            $payload['rate_codes'] = $rateCodes;
         }
 
         return $payload;
     }
 
     /** @return list<array<string, mixed>> semua opsi mentah dari Everpro, dengan kategorinya */
-    private function rawRates(array $ctx, array $o): array
+    private function rawRates(array $ctx, array $o, ?array $rateCodes = null): array
     {
-        $data = $this->api->rates($this->ratesPayload($ctx, $o));
+        $data = $this->api->rates($this->ratesPayload($ctx, $o, $rateCodes));
         $out = [];
         foreach (self::CATEGORIES as $cat) {
             foreach ((array) ($data[$cat] ?? []) as $item) {
@@ -172,6 +204,13 @@ class EverproDriver implements ShippingDriver
         return '';
     }
 
+    private static function ref(Shipment $shipment): string
+    {
+        $shipment->loadMissing('order');
+
+        return (string) ($shipment->tracking_id ?: $shipment->order->number);
+    }
+
     // ---------------------------------------------------------------- antarmuka
 
     public function rates(array $ctx): array
@@ -195,72 +234,81 @@ class EverproDriver implements ShippingDriver
     public function book(array $ctx, string $company, string $type): array
     {
         $o = $this->origin();
-        if (! $o['name'] || ! $o['phone'] || ! $o['address']) {
-            throw new BiteshipException('Data pengirim Everpro belum lengkap (nama, telepon, alamat). Owner mengisinya di Toko & Invoice.');
-        }
         $d = $ctx['destination'];
+        $shipperName = self::name($o['name'], 'pengirim (Owner mengisinya di Toko & Invoice)');
+        $shipperPhone = self::phone($o['phone'], 'pengirim (Owner mengisinya di Toko & Invoice)');
+        if (! $o['address']) {
+            throw new BiteshipException('Alamat gudang pengirim Everpro belum diisi. Owner mengisinya di Toko & Invoice.');
+        }
+        $receiverName = self::name($d['name'], 'penerima');
+        $receiverPhone = self::phone($d['phone'], "penerima {$d['name']}");
 
-        // signed_key dari cek ongkir lama kemungkinan sudah kedaluwarsa: cek ulang dan pilih layanan yang sama.
+        // Harga dan lama kirim diambil ulang dari cek ongkir terbaru, dibatasi ke layanan yang dipilih.
         $item = null;
-        foreach ($this->rawRates($ctx, $o) as $candidate) {
+        foreach ($this->rawRates($ctx, $o, [$type]) as $candidate) {
             if ((string) $candidate['rate_code'] === $type) {
                 $item = $candidate;
                 break;
             }
         }
-        if (! $item || empty($item['signed_key'])) {
+        if (! $item) {
             throw new BiteshipException('Layanan yang dipilih sudah tidak tersedia untuk tujuan ini. Cek ongkir ulang lalu pilih lagi.');
         }
         $t = $this->totals($ctx);
         $n = $this->names($item);
+        $ref = (string) $ctx['reference'];
+        $price = (int) ($item['price'] ?? $item['shipment_price'] ?? 0);
 
-        $res = $this->api->createOrder([
+        $body = [
+            'client_order_no' => $ref,
+            'order_reference_id' => (string) ($ctx['order_number'] ?? $ref),
             'rate_code' => $type,
-            'signed_key' => $item['signed_key'],
-            'shipment_price' => (int) ($item['shipment_price'] ?? $item['price'] ?? 0),
-            'insurance_price' => (int) ($item['insurance_price'] ?? 0),
-            'cashback' => (int) ($item['cashback'] ?? 0),
-            'surcharge' => (int) ($item['surcharge'] ?? 0),
-            'min_duration' => $item['min_duration'] ?? null,
-            'max_duration' => $item['max_duration'] ?? null,
-            'is_flat_rate' => (bool) ($item['is_flat_rate'] ?? false),
+            'shipment_price' => (int) ($item['shipment_price'] ?? $price),
+            'insurance_price' => 0,
+            'is_use_insurance' => false,
+            'is_cod' => false,
+            'cod_price' => 0,
             'weight' => max(0.1, round($t['grams'] / 1000, 2)),
             ...$this->dims(),
             'package_desc' => $t['desc'],
-            'package_price' => $t['value'],
+            'package_price' => max(1, $t['value']),
             'package_type_id' => (int) Settings::get('everpro_package_type_id', '1'),
             'shipment_type' => 'DROP',
-            'client_order_no' => $ctx['reference'],
-            'is_cod' => false,
-            'cod_price' => 0,
-            'is_use_woodpacking' => false,
-            'shipper_name' => $o['name'],
-            'shipper_phone' => $o['phone'],
-            'shipper_address' => $o['address'],
+            'shipping_note' => mb_substr((string) ($ctx['note'] ?? ''), 0, 150),
+            'shipper_name' => $shipperName,
+            'shipper_phone' => $shipperPhone,
+            'shipper_address' => mb_substr((string) $o['address'], 0, 250),
             'shipper_postal_code' => $o['postal_code'],
             'shipper_sub_district_name' => $o['sub_district'],
-            'receiver_name' => $d['name'],
-            'receiver_phone' => $d['phone'],
-            'receiver_address' => $d['address'],
+            'receiver_name' => $receiverName,
+            'receiver_phone' => $receiverPhone,
+            'receiver_address' => mb_substr((string) $d['address'], 0, 250),
             'receiver_postal_code' => preg_replace('/\D/', '', (string) $d['postal_code']),
             'receiver_sub_district_name' => $d['kelurahan'],
-        ]);
+        ];
+        if (is_numeric($item['min_duration'] ?? null)) {
+            $body['min_duration'] = (int) $item['min_duration'];
+        }
+        if (is_numeric($item['max_duration'] ?? null)) {
+            $body['max_duration'] = (int) $item['max_duration'];
+        }
+        $this->api->createOrder($body);
 
         // Order sudah terbentuk di Everpro. Nomor resi diminta setelahnya; bila belum siap, menyusul
         // lewat callback atau tombol "Ambil resi" (pengiriman tetap kita simpan supaya tidak hilang).
         $waybill = null;
         try {
-            $this->api->generateAwb($ctx['reference']);
-            $waybill = ($this->api->awb($ctx['reference'])['awb_number'] ?? null) ?: null;
+            $this->api->generateAwb($ref);
+            $waybill = ($this->api->awb($ref)['awb_number'] ?? null) ?: null;
         } catch (BiteshipException) {
             // dibiarkan: ditangani lewat refresh()/callback
         }
 
         return [
             'service_name' => trim($n['courier_name'].' '.$n['service_name']),
-            'price' => (int) ($item['price'] ?? 0),
+            'price' => $price,
             'provider_order_id' => null,
-            'tracking_id' => null,
+            'tracking_id' => $ref, // client_order_no di Everpro (unik per booking)
             'waybill_id' => $waybill,
             'status' => 'WAITING',
             'company' => $n['company'],
@@ -269,21 +317,20 @@ class EverproDriver implements ShippingDriver
 
     public function cancel(Shipment $shipment, string $reason): void
     {
-        $shipment->loadMissing('order');
-        $this->api->cancel($shipment->order->number, $reason);
+        $this->api->cancel(self::ref($shipment), $reason);
     }
 
     public function refresh(Shipment $shipment): array
     {
-        $shipment->loadMissing('order');
+        $ref = self::ref($shipment);
         $out = [];
         if (! $shipment->waybill_id) {
             try {
-                $this->api->generateAwb($shipment->order->number);
+                $this->api->generateAwb($ref);
             } catch (BiteshipException) {
                 // mungkin sudah pernah dibuat; lanjut ambil AWB-nya
             }
-            $awb = $this->api->awb($shipment->order->number)['awb_number'] ?? null;
+            $awb = $this->api->awb($ref)['awb_number'] ?? null;
             if ($awb) {
                 $out['waybill_id'] = (string) $awb;
             }

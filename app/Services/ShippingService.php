@@ -177,6 +177,11 @@ class ShippingService
             throw new BiteshipException("Alamat {$d['name']} belum diisi.");
         }
 
+        // Referensi unik per booking: Everpro tidak mengizinkan nomor yang pernah dibatalkan dipakai lagi.
+        $attempt = Shipment::where('order_id', $order->id)->where('provider', $driver->key())->count();
+        $ctx['order_number'] = $order->number;
+        $ctx['reference'] = $attempt === 0 ? $order->number : $order->number.'-R'.($attempt + 1);
+
         $r = $driver->book($ctx, $company, $type);
 
         $shipment = Shipment::create([

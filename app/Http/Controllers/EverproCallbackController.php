@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
  *  - Hanya aktif bila Callback Key sudah diisi Owner di pengaturan; selain itu 404.
  *  - Header x-everpro-key dibandingkan dengan hash_equals.
  *  - Hanya mengubah pengiriman Everpro yang sudah ada; tidak membuat atau menghapus apa pun.
+ *  - Cocok lewat client_order_no (unik per booking) lalu nomor resi; format sesuai dokumentasi Everpro.
  *  - Selalu menjawab 200 bila valid (Everpro mengulang sampai 7 kali bila tidak).
  */
 class EverproCallbackController extends Controller
@@ -33,11 +34,16 @@ class EverproCallbackController extends Controller
             return response()->json(['ok' => true]); // permintaan uji tanpa isi
         }
 
-        $query = Shipment::where('provider', 'everpro')->whereNotIn('status', ShippingService::CANCELED);
+        // client_order_no unik per booking, disimpan di kolom tracking_id. Callback status CANCELED juga
+        // harus bisa dicocokkan, jadi pengiriman yang sudah dibatalkan ikut dicari.
+        $query = Shipment::where('provider', 'everpro');
         $shipment = null;
         if ($ref !== '') {
-            $orderId = Order::where('number', $ref)->value('id');
-            $shipment = $orderId ? (clone $query)->where('order_id', $orderId)->latest('id')->first() : null;
+            $shipment = (clone $query)->where('tracking_id', $ref)->latest('id')->first();
+            // Data lama: referensi = nomor order itu sendiri.
+            if (! $shipment && ($orderId = Order::where('number', $ref)->value('id'))) {
+                $shipment = (clone $query)->where('order_id', $orderId)->latest('id')->first();
+            }
         }
         $shipment ??= $awb !== '' ? (clone $query)->where('waybill_id', $awb)->latest('id')->first() : null;
         if (! $shipment) {

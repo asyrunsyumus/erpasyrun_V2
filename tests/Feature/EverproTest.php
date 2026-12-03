@@ -74,7 +74,8 @@ class EverproTest extends TestCase
                 'express' => [$rate('JNE_YES', 45000, 'JNE')],
                 'instant' => [$rate('GOJEK_INSTANT', 20000, 'Gojek')],
             ]]),
-            self::HOST.'/shipment/v2/orders' => Http::response(['status' => 'success', 'status_code' => 200, 'data' => null, 'errors' => []]),
+            // Dokumentasi Everpro: POST /shipment/v1/orders, respons berupa objek biasa tanpa pembungkus data.
+            self::HOST.'/shipment/v1/orders' => Http::response(['actual_price' => 18000, 'actual_insurance_price' => 0, 'client_order_no' => 'x', 'requested_price' => 18000]),
             self::HOST.'/shipment/v1/orders/*/generate' => Http::response(['status' => 'success', 'data' => null]),
             // Bila AWB belum siap: panggilan pertama (saat booking) kosong, panggilan berikutnya sudah ada.
             self::HOST.'/shipment/v1/orders/*/awb' => $awbReady
@@ -84,7 +85,8 @@ class EverproTest extends TestCase
             'files.everpro.example/label.pdf' => Http::response("%PDF-1.4\n%fake\n", 200, ['Content-Type' => 'application/pdf']),
             self::HOST.'/shipment/v1/orders/*/track' => Http::response(['status' => 'success', 'data' => ['tracking_code' => 'PICKEDUP']]),
             self::HOST.'/shipment/v1/orders/*/cancel' => Http::response(['status' => 'success', 'data' => null]),
-            self::HOST.'/shipment/v1/logistics' => Http::response(['status' => 'success', 'data' => [['logistic_code' => 'jne', 'logistic_name' => 'JNE'], ['logistic_code' => 'sentral', 'logistic_name' => 'Sentral Cargo']]]),
+            // Dokumentasi Everpro: data = { logistics: [...] }
+            self::HOST.'/shipment/v1/logistics' => Http::response(['status' => 'success', 'data' => ['logistics' => [['logistic_code' => 'jne', 'logistic_name' => 'JNE'], ['logistic_code' => 'sentral', 'logistic_name' => 'Sentral Cargo']]]]),
             self::HOST.'/balance/v1/detail' => Http::response(['status' => 'success', 'data' => ['cash' => 150000, 'name' => 'Asyrun']]),
         ]);
     }
@@ -202,10 +204,15 @@ class EverproTest extends TestCase
         $this->assertSame('WAITING', $s->status);
         $this->assertTrue($s->is_test);
 
-        // Harga dicek ulang saat booking, dan order memakai signed_key yang segar.
-        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders')
-            && $r['rate_code'] === 'SICEPAT_REG' && $r['signed_key'] === 'sk-SICEPAT_REG' && $r['client_order_no'] === $o->number
+        // Harga dicek ulang saat booking, dibatasi ke layanan yang dipilih (rate_codes).
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/rates') && ($r['rate_codes'] ?? null) === ['SICEPAT_REG']);
+        // Order dibuat lewat /shipment/v1/orders dengan rate_code + shipment_price (tanpa signed_key).
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v1/orders')
+            && $r['rate_code'] === 'SICEPAT_REG' && $r['shipment_price'] === 18000 && ! isset($r['signed_key'])
+            && $r['client_order_no'] === $o->number && $r['order_reference_id'] === $o->number
+            && $r['receiver_phone'] === '081234567890' && $r['shipper_phone'] === '081200000000'
             && $r['receiver_sub_district_name'] === 'Gubeng' && $r['shipper_sub_district_name'] === 'Denanyar' && $r['shipment_type'] === 'DROP');
+        $this->assertSame($o->number, $s->tracking_id, 'referensi Everpro disimpan di tracking_id');
 
         // Resi PDF langsung tersimpan seperti unggahan manual, jadi Tim Gudang bisa mencetak dan menyelesaikan packing.
         $label = DB::table('shipping_labels')->where('order_id', $o->id)->first();
@@ -263,10 +270,46 @@ class EverproTest extends TestCase
         $this->assertSame('CANCELED', Shipment::first()->status);
         $this->assertDatabaseHas('audit_logs', ['action' => 'shipping.cancel']);
 
-        // Setelah dibatalkan, order bisa dibooking ulang.
+        // Setelah dibatalkan, order bisa dibooking ulang. Everpro melarang client_order_no yang
+        // sudah CANCELED dipakai lagi, jadi referensinya diberi akhiran -R2.
         $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'jne', 'courier_type' => 'JNE_REG'])->assertSessionHasNoErrors();
         $this->assertSame(2, Shipment::count());
         $this->assertSame(1, Shipment::where('status', '!=', 'CANCELED')->count());
+        $this->assertSame([$o->number, $o->number.'-R2'], Shipment::orderBy('id')->pluck('tracking_id')->all());
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v1/orders') && $r['client_order_no'] === $o->number.'-R2' && $r['order_reference_id'] === $o->number);
+
+        // Pembatalan berikutnya memakai referensi booking yang aktif.
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancel", ['reason' => 'ganti kurir lagi'])->assertSessionHasNoErrors();
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), rawurlencode($o->number.'-R2').'/cancel'));
+
+        // Callback CANCELED untuk pengiriman yang sudah dibatalkan tetap bisa dicocokkan.
+        $this->postJson('/webhooks/everpro', ['client_order_no' => $o->number, 'tracking_code' => 'CANCELED', 'awb_number' => 'AWB-777'], ['x-everpro-key' => 'cb-rahasia-789'])->assertOk();
+        $this->assertSame('CANCELED', Shipment::orderBy('id')->first()->status);
+    }
+
+    public function test_phone_and_name_rules_of_everpro_are_checked_before_booking()
+    {
+        $this->fakeApi();
+        $this->configure();
+
+        // Nomor non-Indonesia ditolak sebelum memanggil Everpro.
+        $o = $this->order(['phone' => '+20 100 123 4567']);
+        $o->update(['status' => OrderStatus::SiapPacking]);
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasErrors('shipping');
+        $this->assertStringContainsString('Gunakan nomor Indonesia', session('errors')->first('shipping'));
+        $this->assertSame(0, Shipment::count());
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v1/orders'));
+
+        // Nama penerima minimal 3 karakter.
+        $o->customer->update(['phone' => '0812 3456 7890', 'name' => 'Al']);
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasErrors('shipping');
+        $this->assertStringContainsString('minimal 3 karakter', session('errors')->first('shipping'));
+        $this->assertSame(0, Shipment::count());
+
+        // Nomor ditulis 8xxx (tanpa 0) dirapikan menjadi 08xxx.
+        $o->customer->update(['name' => 'Ahmad', 'phone' => '812-3456-7890']);
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasNoErrors();
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v1/orders') && $r['receiver_phone'] === '081234567890');
     }
 
     public function test_callback_is_hidden_until_key_exists_and_checks_header()
