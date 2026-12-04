@@ -204,7 +204,11 @@ class PurchaseController extends Controller
         DB::table('restock_needs')->insert(['product_id' => $d['product_id'], 'qty_needed' => $d['qty'], 'qty_fulfilled' => 0, 'status' => 'open', 'created_by' => $request->user()->id, 'created_at' => now(), 'updated_at' => now()]);
         Audit::log('restock.create', null, null, $d);
 
-        return back()->with('success', 'Restok ditambahkan ke daftar belanja Tim Mesir.');
+        // Langsung pesan kuota di jadwal bagasi terdekat yang masih muat.
+        app(\App\Services\BaggageService::class)->matchWaiting($request->user());
+        $booked = DB::table('baggage_restocks as b')->join('restock_needs as r', 'r.id', '=', 'b.restock_need_id')->where('r.product_id', $d['product_id'])->orderByDesc('b.id')->exists();
+
+        return back()->with('success', 'Restok ditambahkan ke daftar belanja Tim Mesir.'.($booked ? ' Kuota bagasi sudah dipesan.' : ' Belum ada jadwal bagasi yang muat; akan dipasang otomatis saat jadwal dibuat.'));
     }
 
     /** Hanya Owner: batalkan restok yang belum dibelanjakan sama sekali. */
@@ -216,6 +220,7 @@ class PurchaseController extends Controller
             return back()->withErrors(['restock' => 'Restok ini sudah mulai dibelanjakan, tidak bisa dibatalkan.']);
         }
         DB::table('restock_needs')->where('id', $restock)->update(['status' => 'cancelled', 'updated_at' => now()]);
+        app(\App\Services\BaggageService::class)->releaseRestock($restock, request()->user());
         Audit::log('restock.cancel', null, (array) $n);
 
         return back()->with('success', 'Restok dibatalkan.');

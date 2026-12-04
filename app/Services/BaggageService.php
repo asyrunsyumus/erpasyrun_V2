@@ -27,7 +27,16 @@ class BaggageService
 
     public function usedGrams(int $scheduleId): int
     {
-        return (int) DB::table('baggage_loads')->where('baggage_schedule_id', $scheduleId)->sum('weight_grams');
+        return (int) DB::table('baggage_loads')->where('baggage_schedule_id', $scheduleId)->sum('weight_grams')
+            + (int) DB::table('baggage_restocks')->where('baggage_schedule_id', $scheduleId)->sum('weight_grams');
+    }
+
+    /** Berat restok yang masih perlu dibeli (gram). */
+    public function restockWeight(object $need): int
+    {
+        $w = (int) DB::table('products')->where('id', $need->product_id)->value('weight_grams');
+
+        return max(0, (int) $need->qty_needed - (int) $need->qty_fulfilled) * $w;
     }
 
     public function create(array $d, User $owner): array
@@ -78,17 +87,20 @@ class BaggageService
     /** Pasang pesanan yang menunggu ke jadwal ini sampai kuota habis. @return list<string> */
     public function fill(int $scheduleId, ?User $user): array
     {
+        $activated = $this->activateReservedOrders($user);
         $s = DB::table('baggage_schedules')->where('id', $scheduleId)->lockForUpdate()->first();
         if ($s->status !== 'open') {
-            return [];
+            return $activated;
         }
         $left = $s->quota_grams === null ? PHP_INT_MAX : $s->quota_grams - $this->usedGrams($scheduleId);
 
+        // 1. Pesanan yang sudah selesai dibelanjakan dan belum punya kuota (paling lama dulu).
         $waiting = Order::where('status', OrderStatus::MenungguBagasi)
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('baggage_loads')->whereColumn('baggage_loads.order_id', 'orders.id'))
             ->orderBy('status_changed_at')->orderBy('id')
             ->lockForUpdate()->get();
 
-        $assigned = [];
+        $assigned = $activated;
         foreach ($waiting as $order) {
             $w = $this->orderWeight($order->id);
             if ($w > $left) {
@@ -99,11 +111,87 @@ class BaggageService
             $assigned[] = $order->number;
         }
 
-        if ($assigned) {
-            $this->costs->recomputeSchedule($scheduleId);
+        // 2. Pesanan lunas yang masih dibelanjakan: pesan kuota sekarang (belum "dalam perjalanan").
+        $shopping = Order::where('status', OrderStatus::BelanjaMesir)
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('baggage_loads')->whereColumn('baggage_loads.order_id', 'orders.id'))
+            ->orderBy('status_changed_at')->orderBy('id')
+            ->lockForUpdate()->get();
+        foreach ($shopping as $order) {
+            $w = $this->orderWeight($order->id);
+            if ($w < 1 || $w > $left) {
+                continue;
+            }
+            $this->reserve($scheduleId, $order, $w, $user);
+            $left -= $w;
         }
 
+        // 3. Restok gudang yang belum punya kuota.
+        $needs = DB::table('restock_needs as r')->where('r.status', 'open')
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('baggage_restocks')->whereColumn('baggage_restocks.restock_need_id', 'r.id'))
+            ->orderBy('r.id')->get(['r.id', 'r.product_id', 'r.qty_needed', 'r.qty_fulfilled']);
+        foreach ($needs as $need) {
+            $w = $this->restockWeight($need);
+            if ($w < 1 || $w > $left) {
+                continue;
+            }
+            DB::table('baggage_restocks')->insert(['baggage_schedule_id' => $scheduleId, 'restock_need_id' => $need->id, 'weight_grams' => $w, 'assigned_at' => now()]);
+            $left -= $w;
+        }
+
+        $this->costs->recomputeSchedule($scheduleId);
+
         return $assigned;
+    }
+
+    /** Pesan kuota untuk pesanan yang masih dibelanjakan. Status pesanan tidak berubah. */
+    private function reserve(int $scheduleId, Order $order, int $grams, ?User $user): void
+    {
+        DB::table('baggage_loads')->insert(['baggage_schedule_id' => $scheduleId, 'order_id' => $order->id, 'weight_grams' => $grams, 'reserved' => true, 'assigned_at' => now()]);
+        $date = DB::table('baggage_schedules')->where('id', $scheduleId)->value('depart_date');
+        $this->orders->history($order, $order->status, $order->status, $user, 'Kuota bagasi dipesan untuk jadwal '.\Carbon\Carbon::parse($date)->locale('id')->translatedFormat('j F Y'));
+    }
+
+    /**
+     * Pesanan yang kuotanya sudah dipesan dan kini selesai dibelanjakan langsung "dalam perjalanan"
+     * di jadwal yang sama; baris terima gudang baru dibuat sekarang.
+     *
+     * @return list<string>
+     */
+    public function activateReservedOrders(?User $user): array
+    {
+        $done = [];
+        $orders = Order::where('status', OrderStatus::MenungguBagasi)
+            ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('baggage_loads')->whereColumn('baggage_loads.order_id', 'orders.id')->where('baggage_loads.reserved', true))
+            ->orderBy('status_changed_at')->orderBy('id')->lockForUpdate()->get();
+        foreach ($orders as $order) {
+            $load = DB::table('baggage_loads')->where('order_id', $order->id)->lockForUpdate()->first();
+            $w = $this->orderWeight($order->id);
+            DB::table('baggage_loads')->where('id', $load->id)->update(['reserved' => false, 'weight_grams' => $w, 'assigned_at' => now()]);
+            $this->addInbound((int) $load->baggage_schedule_id, $order->id, +1);
+            $date = DB::table('baggage_schedules')->where('id', $load->baggage_schedule_id)->value('depart_date');
+            $order->update(['status' => OrderStatus::DalamBagasi, 'status_changed_at' => now()]);
+            $this->orders->history($order, OrderStatus::MenungguBagasi, OrderStatus::DalamBagasi, $user, 'Masuk jadwal bagasi '.\Carbon\Carbon::parse($date)->locale('id')->translatedFormat('j F Y').' (kuota sudah dipesan)');
+            $this->costs->recomputeSchedule((int) $load->baggage_schedule_id);
+            $done[] = $order->number;
+        }
+
+        return $done;
+    }
+
+    /** Lepas kuota yang dipesan pesanan (dipakai saat pesanan dibatalkan). Kuota yang sudah terpakai (dalam perjalanan) tidak disentuh. */
+    public function releaseReservation(int $orderId, ?User $user = null): void
+    {
+        $deleted = DB::table('baggage_loads')->where('order_id', $orderId)->where('reserved', true)->delete();
+        if ($deleted) {
+            $this->matchWaiting($user);
+        }
+    }
+
+    public function releaseRestock(int $restockNeedId, ?User $user = null): void
+    {
+        if (DB::table('baggage_restocks')->where('restock_need_id', $restockNeedId)->delete()) {
+            $this->matchWaiting($user);
+        }
     }
 
     /**
@@ -113,7 +201,7 @@ class BaggageService
      */
     public function matchWaiting(?User $user = null): array
     {
-        $assigned = [];
+        $assigned = $this->activateReservedOrders($user); // juga bila jadwalnya sudah lewat
         $schedules = DB::table('baggage_schedules')->where('status', 'open')
             ->where('depart_date', '>=', now()->toDateString())
             ->orderBy('depart_date')->orderBy('id')->pluck('id');
@@ -177,10 +265,15 @@ class BaggageService
 
             $loads = DB::table('baggage_loads')->where('baggage_schedule_id', $fromId)->get();
             $toDate = \Carbon\Carbon::parse($to->depart_date)->locale('id')->translatedFormat('j F Y');
+            DB::table('baggage_restocks')->where('baggage_schedule_id', $fromId)->update(['baggage_schedule_id' => $toId]);
             foreach ($loads as $l) {
-                $this->addInbound($fromId, $l->order_id, -1);
+                if (! $l->reserved) {
+                    $this->addInbound($fromId, $l->order_id, -1);
+                }
                 DB::table('baggage_loads')->where('id', $l->id)->update(['baggage_schedule_id' => $toId]);
-                $this->addInbound($toId, $l->order_id, +1);
+                if (! $l->reserved) {
+                    $this->addInbound($toId, $l->order_id, +1);
+                }
                 $order = Order::find($l->order_id);
                 $this->orders->history($order, $order->status, $order->status, $owner, "Dipindah ke jadwal bagasi {$toDate}");
             }
@@ -194,7 +287,7 @@ class BaggageService
     public function delete(int $id, User $owner): void
     {
         DB::transaction(function () use ($id) {
-            if (DB::table('baggage_loads')->where('baggage_schedule_id', $id)->exists()) {
+            if (DB::table('baggage_loads')->where('baggage_schedule_id', $id)->exists() || DB::table('baggage_restocks')->where('baggage_schedule_id', $id)->exists()) {
                 throw ValidationException::withMessages(['delete' => 'Jadwal ini masih dipakai pesanan. Pindahkan dulu pesanannya ke jadwal lain.']);
             }
             DB::table('inbound_lines')->where('baggage_schedule_id', $id)->delete();

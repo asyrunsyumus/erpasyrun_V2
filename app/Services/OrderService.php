@@ -146,6 +146,11 @@ class OrderService
             // Bagian dari stok sudah diketahui modalnya; pesanan full-gudang langsung punya HPP final.
             app(CostCalculator::class)->recomputeOrder($order->id);
 
+            // Sudah lunas dan ada kitab yang dibeli di Mesir: langsung pesan kuota bagasi terdekat.
+            if ($payment !== 'unpaid' && $toBuy > 0) {
+                app(BaggageService::class)->matchWaiting($user);
+            }
+
             return $order;
         });
     }
@@ -173,6 +178,9 @@ class OrderService
                 $order->status_changed_at = now();
                 $order->save();
                 $this->history($order, $from, $order->status, $user, 'Ditandai lunas');
+                if ($order->status === OrderStatus::BelanjaMesir) {
+                    app(BaggageService::class)->matchWaiting($user);
+                }
             } else {
                 $order->save();
                 $this->history($order, $order->status, $order->status, $user, 'Ditandai lunas (sebelumnya dibelikan dulu)');

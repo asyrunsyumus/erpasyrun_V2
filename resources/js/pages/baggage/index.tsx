@@ -21,7 +21,8 @@ interface Schedule {
     quota_grams: number | null;
     cost_idr: number;
     used_grams: number;
-    orders: { id: number; number: string; customer: string; grams: number; status: string }[];
+    orders: { id: number; number: string; customer: string; grams: number; status: string; reserved: boolean }[];
+    restocks: { id: number; title: string; qty: number; grams: number }[];
     lines_total: number;
     lines_received: number;
 }
@@ -97,7 +98,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
                     <Btn size="sm" variant="ghost" onClick={() => open(s)} aria-label="Ubah">
                         <Pencil className="size-4" /> Ubah
                     </Btn>
-                    {s.orders.length > 0 ? (
+                    {s.orders.length + s.restocks.length > 0 ? (
                         <Btn
                             size="sm"
                             variant="ghost"
@@ -125,12 +126,33 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
             )}
             {s.orders.length > 0 && (
                 <div className="border-line mt-3 border-t pt-2">
-                    <p className="text-ink-2 mb-1 text-sm font-medium">{s.orders.length} pesanan terpasang</p>
+                    <p className="text-ink-2 mb-1 text-sm font-medium">
+                        {s.orders.filter((o) => !o.reserved).length} pesanan terpasang
+                        {s.orders.some((o) => o.reserved) && ` · ${s.orders.filter((o) => o.reserved).length} dipesan (masih dibelanjakan)`}
+                    </p>
                     <div className="flex flex-wrap gap-1.5">
                         {s.orders.map((o) => (
-                            <Link key={o.id} href={`/orders/${o.id}`} className="bg-soft hover:bg-brand-soft num rounded-lg px-2.5 py-1 text-[12.5px]" title={o.customer}>
+                            <Link
+                                key={o.id}
+                                href={`/orders/${o.id}`}
+                                className={'num rounded-lg px-2.5 py-1 text-[12.5px] ' + (o.reserved ? 'border-line text-ink-2 hover:border-brand border border-dashed' : 'bg-soft hover:bg-brand-soft')}
+                                title={o.reserved ? `${o.customer} — kuota dipesan, belum selesai dibelanjakan` : o.customer}
+                            >
                                 {o.number} · {kg(o.grams)}
+                                {o.reserved && ' · dipesan'}
                             </Link>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {s.restocks.length > 0 && (
+                <div className="border-line mt-3 border-t pt-2">
+                    <p className="text-ink-2 mb-1 text-sm font-medium">{s.restocks.length} restok gudang dipesan</p>
+                    <div className="flex flex-wrap gap-1.5">
+                        {s.restocks.map((r) => (
+                            <span key={r.id} className="border-line text-ink-2 num rounded-lg border border-dashed px-2.5 py-1 text-[12.5px]">
+                                {r.title} ×{r.qty} · {kg(r.grams)}
+                            </span>
                         ))}
                     </div>
                 </div>
@@ -141,7 +163,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
     return (
         <ErpLayout>
             <Head title="Jadwal Bagasi" />
-            <PageHeader title="Jadwal Bagasi" subtitle="Pesanan berhenti di sini sampai ada jadwal. Begitu jadwal disimpan, pesanan yang menunggu dipasang otomatis dari yang paling lama.">
+            <PageHeader title="Jadwal Bagasi" subtitle="Pesanan lunas dan restok gudang langsung memesan kuota sesuai berat di jadwal terdekat; bila penuh, otomatis ke jadwal berikutnya. Jadwal baru memasang yang menunggu dari yang paling lama.">
                 <Btn variant="primary" onClick={() => open('new')}>
                     <Plus className="size-[18px]" /> Jadwal baru
                 </Btn>

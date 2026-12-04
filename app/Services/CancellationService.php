@@ -71,6 +71,7 @@ class CancellationService
     public function approve(int $cancellationId, int $refund, ?string $method, ?string $proofPath, User $user): void
     {
         $orderId = $this->decide($cancellationId, $refund, $method, $proofPath, $user);
+        app(BaggageService::class)->releaseReservation($orderId, $user); // kuota bagasi yang dipesan dilepas
         $this->cancelCourier($orderId, $user);
     }
 

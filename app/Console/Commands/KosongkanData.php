@@ -23,7 +23,7 @@ class KosongkanData extends Command
     private const TABLES = [
         'order_status_histories', 'invoices', 'shipping_labels', 'shipments', 'packing_checks', 'order_items', 'orders',
         'cancellations', 'purchase_allocations', 'purchase_arrivals', 'restock_needs', 'purchase_needs', 'purchases',
-        'baggage_loads', 'inbound_lines', 'baggage_schedules',
+        'baggage_loads', 'baggage_restocks', 'inbound_lines', 'baggage_schedules',
         'stock_count_lines', 'stock_counts', 'stock_movements', 'product_stock',
         'expenses', 'notifications', 'audit_logs', 'imports',
         'product_maktabah', 'products', 'categories', 'customers', 'maktabahs',

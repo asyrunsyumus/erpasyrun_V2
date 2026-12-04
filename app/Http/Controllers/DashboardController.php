@@ -207,7 +207,7 @@ class DashboardController extends Controller
         $next = DB::table('baggage_schedules')->where('status', 'open')->where('depart_date', '>=', $now->toDateString())->orderBy('depart_date')->first();
         $baggage = null;
         if ($next) {
-            $used = (int) DB::table('baggage_loads')->where('baggage_schedule_id', $next->id)->sum('weight_grams');
+            $used = app(\App\Services\BaggageService::class)->usedGrams($next->id);
             $baggage = [
                 'date' => CarbonImmutable::parse($next->depart_date)->locale('id')->translatedFormat('l, j F'),
                 'days_left' => $now->startOfDay()->diffInDays(CarbonImmutable::parse($next->depart_date), true),

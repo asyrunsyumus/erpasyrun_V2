@@ -34,7 +34,10 @@ class BaggageController extends Controller
             ->map(function ($s) use ($svc, $today) {
                 $orders = DB::table('baggage_loads as l')->join('orders as o', 'o.id', '=', 'l.order_id')->join('customers as c', 'c.id', '=', 'o.customer_id')
                     ->where('l.baggage_schedule_id', $s->id)->orderBy('l.assigned_at')
-                    ->get(['o.id', 'o.number', 'o.status', 'c.name as customer', 'l.weight_grams']);
+                    ->get(['o.id', 'o.number', 'o.status', 'c.name as customer', 'l.weight_grams', 'l.reserved']);
+                $restocks = DB::table('baggage_restocks as b')->join('restock_needs as r', 'r.id', '=', 'b.restock_need_id')->join('products as p', 'p.id', '=', 'r.product_id')
+                    ->where('b.baggage_schedule_id', $s->id)->orderBy('b.assigned_at')
+                    ->get(['r.id', 'p.title_latin', 'r.qty_needed', 'r.qty_fulfilled', 'b.weight_grams']);
                 $lines = DB::table('inbound_lines')->where('baggage_schedule_id', $s->id);
                 $date = CarbonImmutable::parse($s->depart_date);
 
@@ -47,7 +50,8 @@ class BaggageController extends Controller
                     'quota_grams' => $s->quota_grams,
                     'cost_idr' => (int) $s->cost_idr,
                     'used_grams' => $svc->usedGrams($s->id),
-                    'orders' => $orders->map(fn ($o) => ['id' => $o->id, 'number' => $o->number, 'customer' => $o->customer, 'grams' => (int) $o->weight_grams, 'status' => $o->status]),
+                    'orders' => $orders->map(fn ($o) => ['id' => $o->id, 'number' => $o->number, 'customer' => $o->customer, 'grams' => (int) $o->weight_grams, 'status' => $o->status, 'reserved' => (bool) $o->reserved]),
+                    'restocks' => $restocks->map(fn ($r) => ['id' => $r->id, 'title' => $r->title_latin, 'qty' => (int) $r->qty_needed - (int) $r->qty_fulfilled, 'grams' => (int) $r->weight_grams]),
                     'lines_total' => (clone $lines)->count(),
                     'lines_received' => (clone $lines)->whereNotNull('received_at')->count(),
                 ];
