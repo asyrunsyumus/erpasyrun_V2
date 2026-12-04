@@ -12,6 +12,7 @@ import {
     LogOut,
     Menu,
     Plane,
+    Printer,
     Settings,
     ShieldCheck,
     ShoppingBag,
@@ -39,6 +40,7 @@ const ICONS: Record<string, LucideIcon> = {
     money: Wallet,
     shield: ShieldCheck,
     history: History,
+    printer: Printer,
 };
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {

@@ -1,10 +1,10 @@
 import { Btn, Field, inputCls, Modal } from '@/components/erp';
 import { PaymentBadge, StatusBadge } from '@/components/order-bits';
-import { ShippingCard, type ShipmentInfo, type ShippingCan } from '@/components/shipping-card';
+import { ResiPanel, type ShipmentInfo } from '@/components/resi-panel';
 import ErpLayout from '@/layouts/erp-layout';
 import { rupiah } from '@/lib/format';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { BookOpen, Check, ChevronLeft, FileText, Info, Printer, Upload } from 'lucide-react';
+import { BookOpen, Check, ChevronLeft, Info, Printer } from 'lucide-react';
 import { useState } from 'react';
 
 interface Item {
@@ -39,7 +39,8 @@ interface Props {
         created_by: string | null;
         customer: { id: number; code: string; name: string; type: string; phone: string | null; address: string | null; city: string | null };
         invoice: { number: string } | null;
-        label: { name: string; by: string | null; at: string } | null;
+        courier: string | null;
+        label: { name: string; is_pdf: boolean; by: string | null; at: string } | null;
         items: Item[];
         histories: { at: string; note: string; by: string | null }[];
     };
@@ -47,7 +48,6 @@ interface Props {
     cost: { cogs: number; profit: number; margin: number } | null;
     can: { mark_paid: boolean; upload_label: boolean; cancel: boolean };
     shipment: ShipmentInfo | null;
-    shipping_can: ShippingCan;
 }
 
 function today() {
@@ -55,12 +55,11 @@ function today() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export default function OrderShow({ order, steps, cost, can, shipment, shipping_can }: Props) {
+export default function OrderShow({ order, steps, cost, can, shipment }: Props) {
     const [payOpen, setPayOpen] = useState(false);
     const [cancelOpen, setCancelOpen] = useState(false);
     const pay = useForm({ paid_at: today() });
     const cancel = useForm({ reason: '' });
-    const label = useForm<{ file: File | null }>({ file: null });
     const qty = order.items.reduce((s, i) => s + i.qty, 0);
 
     return (
@@ -234,51 +233,7 @@ export default function OrderShow({ order, steps, cost, can, shipment, shipping_
                         )}
                     </section>
 
-                    <ShippingCard orderId={order.id} shipment={shipment} can={shipping_can} buyer={{ name: order.customer.name, phone: order.customer.phone, orderNumber: order.number, hasLabel: !!order.label }} />
-
-                    <section className="card">
-                        <div className="mb-3 flex items-center gap-2">
-                            <h3 className="flex-1 text-base font-semibold">Resi pengiriman</h3>
-                            {order.label ? <span className="text-ok text-[13px] font-medium">Sudah ada</span> : <span className="text-warn text-[13px] font-medium">Belum ada</span>}
-                        </div>
-                        {order.label && (
-                            <div className="border-line mb-3 flex items-center gap-3 rounded-xl border p-3">
-                                <span className="bg-brand-soft text-brand grid size-9 place-items-center rounded-lg">
-                                    <FileText className="size-[18px]" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                    <p className="truncate text-sm font-medium">{order.label.name}</p>
-                                    <p className="text-ink-3 text-[12.5px]">
-                                        {order.label.by} · {order.label.at}
-                                    </p>
-                                </div>
-                                <a href={`/orders/${order.id}/label`} target="_blank" rel="noopener" className="text-brand text-sm font-medium">
-                                    Lihat
-                                </a>
-                            </div>
-                        )}
-                        {can.upload_label && (
-                            <form
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    label.post(`/orders/${order.id}/label`, { forceFormData: true, preserveScroll: true, onSuccess: () => label.reset() });
-                                }}
-                                className="grid gap-2"
-                            >
-                                <label className="border-line hover:border-brand text-ink-2 flex cursor-pointer items-center gap-2 rounded-[10px] border border-dashed px-3 py-2.5 text-sm">
-                                    <Upload className="size-4" />
-                                    <span className="truncate">{label.data.file ? label.data.file.name : order.label ? 'Ganti file resi (PDF/JPG)' : 'Pilih file resi (PDF/JPG)'}</span>
-                                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" onChange={(e) => label.setData('file', e.target.files?.[0] ?? null)} />
-                                </label>
-                                {label.errors.file && <p className="text-bad text-[13px]">{label.errors.file}</p>}
-                                {label.data.file && (
-                                    <Btn variant="primary" size="sm" disabled={label.processing}>
-                                        Unggah resi
-                                    </Btn>
-                                )}
-                            </form>
-                        )}
-                    </section>
+                    <ResiPanel orderId={order.id} orderNumber={order.number} shipment={shipment} label={order.label} courier={order.courier} buyer={{ name: order.customer.name, phone: order.customer.phone }} canUpload={can.upload_label} />
 
                     <section className="card">
                         <h3 className="mb-2 text-base font-semibold">Dikirim ke</h3>

@@ -166,7 +166,22 @@ class ShippingService
 
     // ---------------------------------------------------------------- booking
 
-    public function book(Order $order, string $company, string $type, User $user): Shipment
+    /**
+     * Booking oleh Tim Gudang: ekspedisi sama dengan yang dipilih saat order dibuat (kecuali Gudang memilih ulang
+     * karena order belum punya pilihan), serah Drop atau Pickup (dengan jadwal jemput).
+     */
+    public function bookForWarehouse(Order $order, string $mode, ?\DateTimeInterface $pickupAt, ?array $courier, User $user): Shipment
+    {
+        $company = $courier['company'] ?? $order->courier_company;
+        $type = $courier['type'] ?? $order->courier_type;
+        if (! $company || ! $type) {
+            throw new BiteshipException('Order ini belum punya pilihan ekspedisi. Pilih kurir dari daftar ongkir.');
+        }
+
+        return $this->book($order, $company, $type, $user, $mode === 'pickup' ? 'pickup' : 'drop', $mode === 'pickup' ? $pickupAt : null);
+    }
+
+    public function book(Order $order, string $company, string $type, User $user, string $mode = 'drop', ?\DateTimeInterface $pickupAt = null): Shipment
     {
         abort_unless($this->canBook($order), 409);
         $driver = $this->ensureConfigured();
@@ -185,7 +200,7 @@ class ShippingService
         $ctx['order_number'] = $order->number;
         $ctx['reference'] = $attempt === 0 ? $order->number : $order->number.'-R'.($attempt + 1);
 
-        $r = $driver->book($ctx, $company, $type);
+        $r = $driver->book($ctx, $company, $type, ['mode' => $mode, 'pickup_at' => $pickupAt]);
         $this->notice = $r['notice'] ?? null;
         if ($this->notice) {
             \Illuminate\Support\Facades\Log::warning('shipping.awb_pending', ['provider' => $driver->key(), 'order' => $order->number, 'reference' => $ctx['reference'], 'alasan' => $this->notice]);
@@ -196,6 +211,8 @@ class ShippingService
             'provider' => $driver->key(),
             'courier_company' => $r['company'] ?? $company,
             'courier_type' => $type,
+            'shipment_type' => $mode,
+            'pickup_at' => $mode === 'pickup' ? $pickupAt : null,
             'service_name' => $r['service_name'],
             'price' => $r['price'],
             'biteship_order_id' => $r['provider_order_id'],

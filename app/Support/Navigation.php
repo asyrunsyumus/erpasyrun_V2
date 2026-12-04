@@ -25,6 +25,8 @@ class Navigation
             'customers' => ['group' => 'Penjualan', 'label' => 'Customer', 'icon' => 'users', 'path' => '/customers', 'roles' => [Role::Owner, Role::Admin]],
             'cancellations' => ['group' => 'Penjualan', 'label' => 'Pembatalan', 'icon' => 'x', 'path' => '/cancellations', 'roles' => [Role::Owner, Role::Admin]],
 
+            'labels' => ['group' => 'Penjualan', 'label' => 'Cetak Resi', 'icon' => 'printer', 'path' => '/labels', 'roles' => [Role::Owner, Role::Admin, Role::Gudang]],
+
             'products' => ['group' => 'Barang', 'label' => 'Produk (Kitab)', 'icon' => 'book', 'path' => '/products', 'roles' => [Role::Owner, Role::Admin]],
             'maktabahs' => ['group' => 'Barang', 'label' => 'Maktabah', 'icon' => 'store', 'path' => '/maktabahs', 'roles' => [Role::Owner, Role::Mesir]],
             'purchases' => ['group' => 'Barang', 'label' => 'Belanja Mesir', 'icon' => 'bag', 'path' => '/purchases', 'roles' => [Role::Owner, Role::Mesir]],

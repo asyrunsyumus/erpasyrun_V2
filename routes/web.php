@@ -20,6 +20,7 @@ use App\Http\Controllers\PurchaseController;
 use App\Http\Controllers\SetupController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\BiteshipWebhookController;
+use App\Http\Controllers\LabelController;
 use App\Http\Controllers\ShippingController;
 use App\Http\Controllers\ShippingSettingsController;
 use App\Http\Controllers\WarehouseController;
@@ -137,7 +138,14 @@ Route::middleware(['auth'])->group(function () {
         Route::post('warehouse/schedules/{schedule}/receive-all',[WarehouseController::class, 'receiveAll'])->whereNumber('schedule')->name('warehouse.receiveAll');
         Route::post('warehouse/items/{item}/check', [WarehouseController::class, 'check'])->whereNumber('item')->name('warehouse.check');
         Route::post('warehouse/orders/{order}/finish', [WarehouseController::class, 'finish'])->whereNumber('order')->name('warehouse.finish');
+        // Booking kurir & resi oleh Gudang (ekspedisi dari order; bila belum ada, Gudang memilih dari cek ongkir).
+        Route::post('warehouse/orders/{order}/book', [WarehouseController::class, 'book'])->whereNumber('order')->middleware('throttle:10,1')->name('warehouse.book');
+        Route::post('warehouse/orders/{order}/rates', [ShippingController::class, 'rates'])->whereNumber('order')->middleware('throttle:20,1')->name('warehouse.rates');
+        Route::post('warehouse/orders/{order}/shipping/refresh', [ShippingController::class, 'refresh'])->whereNumber('order')->middleware('throttle:20,1')->name('warehouse.shipping.refresh');
     });
+
+    // ---------- Cetak resi massal (satu PDF 15 × 10 cm) ----------
+    Route::get('labels', [LabelController::class, 'index'])->middleware(Navigation::roles('labels'))->name('labels.index');
 
     // ---------- Stok Ready: lihat (Owner, Admin, Gudang); lapor selisih (Gudang, Owner); putuskan (Owner) ----------
     Route::middleware(Navigation::roles('stock'))->group(function () {
@@ -194,7 +202,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('orders/{order}/label', [OrderController::class, 'label'])->middleware('role:owner,admin,gudang')->name('orders.label');
 
     // Modul yang belum dibangun: tetap dilindungi izin peran, menampilkan halaman "sedang disiapkan".
-    $built = ['dashboard', 'maktabahs', 'customers', 'products', 'orders', 'purchases', 'baggage', 'warehouse', 'warehouse_progress', 'stock', 'cancellations', 'users', 'reports', 'expenses', 'audit', 'shop'];
+    $built = ['dashboard', 'maktabahs', 'customers', 'products', 'orders', 'purchases', 'baggage', 'warehouse', 'warehouse_progress', 'stock', 'labels', 'cancellations', 'users', 'reports', 'expenses', 'audit', 'shop'];
     foreach (Navigation::modules() as $key => $module) {
         if (in_array($key, $built, true)) {
             continue;

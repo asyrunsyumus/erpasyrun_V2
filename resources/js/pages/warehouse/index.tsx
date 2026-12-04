@@ -1,7 +1,8 @@
+import { BookCourier } from '@/components/book-courier';
 import { Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
 import ErpLayout from '@/layouts/erp-layout';
 import { Head, router, usePage } from '@inertiajs/react';
-import { BookOpen, Check, Package, Plane, Printer, User } from 'lucide-react';
+import { BookOpen, Check, Package, Plane, Printer, Truck, User } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 interface Inbound {
@@ -25,10 +26,19 @@ interface PackItem {
     has_photo: boolean;
     checked: boolean;
 }
+interface ShipInfo {
+    courier: string;
+    service: string | null;
+    waybill_id: string | null;
+    type: string;
+    pickup_at: string | null;
+    is_test: boolean;
+    can_refresh: boolean;
+}
 interface Group {
     customer: string;
     city: string | null;
-    orders: { id: number; number: string; channel: string; has_label: boolean; items: PackItem[] }[];
+    orders: { id: number; number: string; channel: string; has_label: boolean; paid: boolean; courier: string | null; has_courier: boolean; shipment: ShipInfo | null; items: PackItem[] }[];
 }
 
 function Photo({ id, has, cls }: { id: number; has: boolean; cls: string }) {
@@ -236,13 +246,50 @@ export default function Warehouse({ inbound, arrivals, groups, packCount }: { in
                                                         </div>
                                                     ))}
                                                 </div>
+                                                <div className="border-line bg-soft mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border px-3 py-2.5">
+                                                    <Truck className="text-brand size-[18px] shrink-0" />
+                                                    {o.shipment ? (
+                                                        <>
+                                                            <div className="min-w-0 flex-1 text-sm">
+                                                                <b className="font-medium">
+                                                                    {o.shipment.courier} {o.shipment.service}
+                                                                </b>
+                                                                <span className="text-ink-3 block text-[12.5px]">
+                                                                    {o.shipment.type === 'pickup' ? `Dijemput ${o.shipment.pickup_at ?? ''}` : 'Diantar ke agen kurir'} · resi{' '}
+                                                                    <span className="num select-all">{o.shipment.waybill_id ?? 'belum keluar'}</span>
+                                                                    {o.shipment.is_test && ' · uji coba'}
+                                                                </span>
+                                                            </div>
+                                                            {!o.shipment.waybill_id && o.shipment.can_refresh && (
+                                                                <Btn size="sm" onClick={() => router.post(`/warehouse/orders/${o.id}/shipping/refresh`, {}, { preserveScroll: true })}>
+                                                                    Ambil resi
+                                                                </Btn>
+                                                            )}
+                                                        </>
+                                                    ) : o.paid ? (
+                                                        <>
+                                                            <p className="min-w-0 flex-1 text-sm">
+                                                                {o.has_courier ? (
+                                                                    <>
+                                                                        Ekspedisi: <b className="font-medium">{o.courier}</b>
+                                                                    </>
+                                                                ) : (
+                                                                    <span className="text-warn">Belum ada ekspedisi pilihan</span>
+                                                                )}
+                                                            </p>
+                                                            <BookCourier orderId={o.id} orderNumber={o.number} courier={o.courier} hasCourier={o.has_courier} />
+                                                        </>
+                                                    ) : (
+                                                        <p className="text-warn text-sm">Menunggu pelunasan sebelum kurir dibooking.</p>
+                                                    )}
+                                                </div>
                                                 <div className="mt-3 flex flex-wrap gap-2">
                                                     {o.has_label ? (
                                                         <a href={`/orders/${o.id}/label`} target="_blank" rel="noopener" className="border-line hover:border-ink-3 inline-flex h-11 items-center gap-2 rounded-[10px] border px-4 font-medium">
                                                             <Printer className="size-[18px]" /> Lihat / cetak resi
                                                         </a>
                                                     ) : (
-                                                        <span className="bg-warn-soft text-warn inline-flex h-11 items-center rounded-[10px] px-4 text-sm font-medium">Resi belum diunggah Admin</span>
+                                                        <span className="bg-warn-soft text-warn inline-flex h-11 items-center rounded-[10px] px-4 text-sm font-medium">Resi belum ada — booking kurir dulu</span>
                                                     )}
                                                     <Btn
                                                         variant="primary"

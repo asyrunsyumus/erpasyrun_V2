@@ -146,6 +146,10 @@ class OrderController extends Controller
             // Form tidak lagi memilih pembayaran: WhatsApp selalu "belum bayar" sampai dikonfirmasi lunas.
             'payment_status' => ['nullable', Rule::in(['unpaid', 'trusted', 'paid'])],
             'shipping_fee' => ['nullable', 'integer', 'min:0'],
+            // Ekspedisi yang dipilih dari cek ongkir; dipakai Tim Gudang saat booking resi.
+            'courier_company' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9_.:\-]+$/', 'required_with:courier_type'],
+            'courier_type' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9_.:\-]+$/', 'required_with:courier_company'],
+            'courier_label' => ['nullable', 'string', 'max:150'],
             'discount' => ['nullable', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
@@ -209,6 +213,8 @@ class OrderController extends Controller
                 'active' => $active,
                 'can_cancel' => $active && $driver->supportsCancel(),
                 'can_refresh' => $active && $driver->key() === 'everpro' && ! in_array($current, [OrderStatus::Selesai], true),
+                'type' => $shipment->shipment_type,
+                'pickup_at' => $shipment->pickup_at?->locale('id')->translatedFormat('j M Y, H.i'),
             ] : null,
             'shipping_can' => [
                 'enabled' => $shipping->enabled(),
@@ -234,7 +240,8 @@ class OrderController extends Controller
                 'created_by' => $order->creator?->name,
                 'customer' => $order->customer->only('id', 'code', 'name', 'type', 'phone', 'address', 'city'),
                 'invoice' => $order->invoice?->only('number'),
-                'label' => $order->label ? ['name' => $order->label->original_name, 'by' => $order->label->uploader?->name, 'at' => $order->label->created_at->locale('id')->translatedFormat('j M Y')] : null,
+                'courier' => $order->courier_label,
+                'label' => $order->label ? ['name' => $order->label->original_name, 'is_pdf' => str_ends_with(strtolower($order->label->file_path), '.pdf'), 'by' => $order->label->uploader?->name, 'at' => $order->label->created_at->locale('id')->translatedFormat('j M Y')] : null,
                 'items' => $order->items->map(fn ($i) => [
                     'id' => $i->id,
                     'title_latin' => $i->product->title_latin,

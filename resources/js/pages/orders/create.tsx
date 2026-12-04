@@ -1,5 +1,5 @@
 import { Btn, Field, inputCls, MoneyInput, PageHeader } from '@/components/erp';
-import { OrderQuote } from '@/components/order-quote';
+import { OrderQuote, type Rate } from '@/components/order-quote';
 import { QuickCustomer, QuickProduct } from '@/components/quick-add';
 import ErpLayout from '@/layouts/erp-layout';
 import { kg, rupiah } from '@/lib/format';
@@ -109,6 +109,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
     const [lines, setLines] = useState<Line[]>([]);
     const [quickCust, setQuickCust] = useState(false);
     const [quickProd, setQuickProd] = useState(false);
+    const [courier, setCourier] = useState<{ company: string; type: string; label: string } | null>(null);
     const form = useForm<{ customer_id: number | ''; channel: 'whatsapp' | 'shopee'; shipping_fee: number | ''; discount: number | ''; notes: string; items: { product_id: number; qty: number }[] }>({
         customer_id: '',
         channel: 'whatsapp',
@@ -148,7 +149,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
-        form.transform((d) => ({ ...d, items: lines.map((l) => ({ product_id: l.id, qty: l.qty, weight_grams: l.weight_grams === null ? l.weight_input || null : null, unit_price: l.price !== l.price_master ? l.price : null })) }));
+        form.transform((d) => ({ ...d, courier_company: courier?.company ?? null, courier_type: courier?.type ?? null, courier_label: courier?.label ?? null, items: lines.map((l) => ({ product_id: l.id, qty: l.qty, weight_grams: l.weight_grams === null ? l.weight_input || null : null, unit_price: l.price !== l.price_master ? l.price : null })) }));
         form.post('/orders');
     };
 
@@ -340,7 +341,11 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                             provider={shipping_provider}
                             customerId={customer?.id ?? null}
                             lines={lines.map((l) => ({ product_id: l.id, qty: l.qty, weight_grams: l.weight_grams === null ? Number(l.weight_input || 0) || null : null }))}
-                            onPick={(price) => form.setData('shipping_fee', price)}
+                            onPick={(r: Rate) => {
+                                form.setData('shipping_fee', r.price);
+                                setCourier({ company: r.company, type: r.type, label: `${r.courier_name} ${r.service_name}`.trim() });
+                            }}
+                            onReset={() => setCourier(null)}
                         />
                     )}
                 </div>

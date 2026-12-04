@@ -3,14 +3,17 @@
 namespace App\Services;
 
 use App\Enums\OrderStatus;
+use App\Enums\Role;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\PurchaseNeed;
 use App\Models\User;
+use App\Notifications\OrderReadyToShip;
 use App\Support\Audit;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -94,6 +97,9 @@ class OrderService
                 'subtotal' => $subtotal,
                 'discount' => $discount,
                 'shipping_fee' => $shipping,
+                'courier_company' => $data['courier_company'] ?? null,
+                'courier_type' => $data['courier_type'] ?? null,
+                'courier_label' => $data['courier_label'] ?? null,
                 'total' => $subtotal - $discount + $shipping,
                 'paid_at' => $payment === 'paid' ? now() : null,
                 'notes' => $data['notes'] ?? null,
@@ -150,6 +156,9 @@ class OrderService
             if ($payment !== 'unpaid' && $toBuy > 0) {
                 app(BaggageService::class)->matchWaiting($user);
             }
+            if ($status === OrderStatus::SiapPacking) {
+                $this->notifyWarehouse($order);
+            }
 
             return $order;
         });
@@ -181,11 +190,21 @@ class OrderService
                 if ($order->status === OrderStatus::BelanjaMesir) {
                     app(BaggageService::class)->matchWaiting($user);
                 }
+                if ($order->status === OrderStatus::SiapPacking) {
+                    $this->notifyWarehouse($order);
+                }
             } else {
                 $order->save();
                 $this->history($order, $order->status, $order->status, $user, 'Ditandai lunas (sebelumnya dibelikan dulu)');
             }
         });
+    }
+
+    /** Pesanan dari stok gudang yang langsung siap packing: Tim Gudang diberi tahu supaya bisa booking kurir segera. */
+    private function notifyWarehouse(Order $order): void
+    {
+        $to = User::where('role', Role::Gudang->value)->where('is_active', true)->get();
+        Notification::send($to, new OrderReadyToShip($order->number, $order->id));
     }
 
     /** Pesanan yang semua kitabnya dari gudang langsung siap packing (jalan pintas di PRD). */

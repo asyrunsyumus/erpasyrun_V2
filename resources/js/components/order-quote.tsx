@@ -3,7 +3,7 @@ import { rupiah } from '@/lib/format';
 import { Truck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-interface Rate {
+export interface Rate {
     company: string;
     courier_name: string;
     type: string;
@@ -24,9 +24,9 @@ function xsrf(): string {
 
 /**
  * Cek ongkir dari form Order baru (sebelum order disimpan), lewat penyedia pengiriman yang aktif.
- * Memilih satu layanan hanya mengisi kolom Ongkir; booking dilakukan nanti di halaman order.
+ * Layanan yang dipilih mengisi kolom Ongkir dan menjadi ekspedisi pesanan; Tim Gudang yang membooking kurirnya saat barang siap.
  */
-export function OrderQuote({ customerId, lines, onPick, provider }: { customerId: number | null; lines: QuoteLine[]; onPick: (price: number) => void; provider: string }) {
+export function OrderQuote({ customerId, lines, onPick, onReset, provider }: { customerId: number | null; lines: QuoteLine[]; onPick: (rate: Rate) => void; onReset?: () => void; provider: string }) {
     const [rates, setRates] = useState<Rate[] | null>(null);
     const [pick, setPick] = useState('');
     const [loading, setLoading] = useState(false);
@@ -38,6 +38,8 @@ export function OrderQuote({ customerId, lines, onPick, provider }: { customerId
         setRates(null);
         setPick('');
         setErr('');
+        onReset?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sig]);
 
     const load = async () => {
@@ -69,7 +71,7 @@ export function OrderQuote({ customerId, lines, onPick, provider }: { customerId
 
     const choose = (r: Rate) => {
         setPick(`${r.company}|${r.type}`);
-        onPick(r.price);
+        onPick(r);
     };
 
     return (

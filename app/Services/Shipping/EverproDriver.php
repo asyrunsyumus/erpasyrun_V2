@@ -137,7 +137,7 @@ class EverproDriver implements ShippingDriver
     }
 
     /** Permintaan cek ongkir; saat booking dibatasi ke satu rate_code untuk mendapatkan harga terbaru. */
-    private function ratesPayload(array $ctx, array $o, ?array $rateCodes = null): array
+    private function ratesPayload(array $ctx, array $o, ?array $rateCodes = null, string $mode = 'drop'): array
     {
         $d = $ctx['destination'];
         $postal = preg_replace('/\D/', '', (string) ($d['postal_code'] ?? ''));
@@ -157,7 +157,7 @@ class EverproDriver implements ShippingDriver
             'weight' => max(0.1, round($t['grams'] / 1000, 2)),
             ...$this->dims(),
             'package_type_id' => (int) Settings::get('everpro_package_type_id', '1'),
-            'shipment_type' => 'DROP',
+            'shipment_type' => strtoupper($mode),
             'is_cod' => false,
             'is_use_insurance' => false,
             'item_price' => max(1, $t['value']),
@@ -174,9 +174,9 @@ class EverproDriver implements ShippingDriver
     }
 
     /** @return list<array<string, mixed>> semua opsi mentah dari Everpro, dengan kategorinya */
-    private function rawRates(array $ctx, array $o, ?array $rateCodes = null): array
+    private function rawRates(array $ctx, array $o, ?array $rateCodes = null, string $mode = 'drop'): array
     {
-        $data = $this->api->rates($this->ratesPayload($ctx, $o, $rateCodes));
+        $data = $this->api->rates($this->ratesPayload($ctx, $o, $rateCodes, $mode));
         $out = [];
         foreach (self::CATEGORIES as $cat) {
             foreach ((array) ($data[$cat] ?? []) as $item) {
@@ -250,10 +250,11 @@ class EverproDriver implements ShippingDriver
         return $out;
     }
 
-    public function book(array $ctx, string $company, string $type): array
+    public function book(array $ctx, string $company, string $type, array $opts = []): array
     {
         $o = $this->origin();
         $d = $ctx['destination'];
+        $mode = ($opts['mode'] ?? 'drop') === 'pickup' ? 'pickup' : 'drop';
         $shipperName = self::name($o['name'], 'pengirim (Owner mengisinya di Toko & Invoice)');
         $shipperPhone = self::phone($o['phone'], 'pengirim (Owner mengisinya di Toko & Invoice)');
         if (! $o['address']) {
@@ -264,7 +265,7 @@ class EverproDriver implements ShippingDriver
 
         // Harga dan lama kirim diambil ulang dari cek ongkir terbaru, dibatasi ke layanan yang dipilih.
         $item = null;
-        foreach ($this->rawRates($ctx, $o, [$type]) as $candidate) {
+        foreach ($this->rawRates($ctx, $o, [$type], $mode) as $candidate) {
             if ((string) $candidate['rate_code'] === $type) {
                 $item = $candidate;
                 break;
@@ -299,7 +300,7 @@ class EverproDriver implements ShippingDriver
             'package_desc' => $t['desc'],
             'package_price' => max(1, $t['value']),
             'package_type_id' => (int) Settings::get('everpro_package_type_id', '1'),
-            'shipment_type' => 'DROP',
+            'shipment_type' => strtoupper($mode),
             'shipping_note' => self::safeText((string) ($ctx['note'] ?? ''), 150, '-'),
             'shipper_name' => $shipperName,
             'shipper_phone' => $shipperPhone,
@@ -315,6 +316,16 @@ class EverproDriver implements ShippingDriver
         if (! empty($item['signed_key'])) {
             $body['signed_key'] = (string) $item['signed_key'];
         }
+        // Jemput: jadwal dikirim sebagai tanggal dan jam. Nama field ini belum terverifikasi di sandbox;
+        // bila Everpro menolak, pesan aslinya tampil ke Tim Gudang dan booking bisa diulang dengan Drop.
+        if ($mode === 'pickup' && ! empty($opts['pickup_at'])) {
+            $at = \Illuminate\Support\Carbon::parse($opts['pickup_at']);
+            $body['pickup_date'] = $at->format('Y-m-d');
+            $body['pickup_time'] = $at->format('H:i');
+        }
+
+        // Akun prabayar: pastikan saldo cukup supaya kegagalan bayar tidak membuat order menggantung.
+        $this->assertBalance($price);
         $this->api->createOrder($body);
 
         // Order sudah terbentuk di Everpro. Nomor resi diminta setelahnya; bila belum siap, menyusul
@@ -342,6 +353,19 @@ class EverproDriver implements ShippingDriver
             'company' => $n['company'],
             'notice' => $notice,
         ];
+    }
+
+    /** Saldo kurang → pesan jelas (top up dulu). Gagal membaca saldo tidak menghalangi booking. */
+    private function assertBalance(int $price): void
+    {
+        try {
+            $cash = $this->api->balance()['cash'] ?? null;
+        } catch (BiteshipException) {
+            return;
+        }
+        if (is_numeric($cash) && (float) $cash < $price) {
+            throw new BiteshipException('Saldo Everpro kurang: Rp '.number_format((float) $cash, 0, ',', '.').' sedangkan ongkir Rp '.number_format($price, 0, ',', '.').'. Minta Owner top up saldo Everpro, lalu booking lagi.');
+        }
     }
 
     public function cancel(Shipment $shipment, string $reason): void

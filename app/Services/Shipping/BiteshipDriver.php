@@ -98,8 +98,14 @@ class BiteshipDriver implements ShippingDriver
         ], $pricing);
     }
 
-    public function book(array $ctx, string $company, string $type): array
+    public function book(array $ctx, string $company, string $type, array $opts = []): array
     {
+        // Biteship selalu dijemput kurir; jadwal jemput dikirim sebagai "scheduled" bila dipilih.
+        $schedule = ['delivery_type' => 'now'];
+        if (($opts['mode'] ?? 'drop') === 'pickup' && ! empty($opts['pickup_at'])) {
+            $at = \Illuminate\Support\Carbon::parse($opts['pickup_at']);
+            $schedule = ['delivery_type' => 'scheduled', 'delivery_date' => $at->format('Y-m-d'), 'delivery_time' => $at->format('H:i')];
+        }
         $d = $ctx['destination'];
         $originName = Biteship::setting('biteship_origin_name');
         $originPhone = Biteship::setting('biteship_origin_phone');
@@ -108,7 +114,7 @@ class BiteshipDriver implements ShippingDriver
             throw new BiteshipException('Data asal pengiriman belum lengkap. Owner mengisinya di Toko & Invoice.');
         }
 
-        $res = $this->api->createOrder([
+        $res = $this->api->createOrder($schedule + [
             'origin_contact_name' => $originName,
             'origin_contact_phone' => $originPhone,
             'origin_address' => $originAddress,
@@ -119,7 +125,6 @@ class BiteshipDriver implements ShippingDriver
             'destination_postal_code' => $this->destinationPostal($ctx),
             'courier_company' => $company,
             'courier_type' => $type,
-            'delivery_type' => 'now',
             'reference_id' => $ctx['reference'],
             'order_note' => $ctx['note'],
             'items' => $this->items($ctx),

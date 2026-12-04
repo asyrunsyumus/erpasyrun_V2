@@ -33,9 +33,10 @@ interface ShippingDriver
 
     /**
      * @param  array<string, mixed>  $ctx
+     * @param  array{mode?:'drop'|'pickup', pickup_at?:mixed}  $opts  drop = diantar ke agen kurir, pickup = dijemput pada pickup_at
      * @return array{service_name:string, price:int, provider_order_id:?string, tracking_id:?string, waybill_id:?string, status:string}
      */
-    public function book(array $ctx, string $company, string $type): array;
+    public function book(array $ctx, string $company, string $type, array $opts = []): array;
 
     public function supportsCancel(): bool;
 
