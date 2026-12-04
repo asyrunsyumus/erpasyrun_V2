@@ -214,7 +214,7 @@ class OrderController extends Controller
                 'can_cancel' => $active && $driver->supportsCancel(),
                 'can_refresh' => $active && $driver->key() === 'everpro' && ! in_array($current, [OrderStatus::Selesai], true),
                 'type' => $shipment->shipment_type,
-                'pickup_at' => $shipment->pickup_at?->locale('id')->translatedFormat('j M Y, H.i'),
+                'pickup_at' => $shipment->pickup_label,
             ] : null,
             'shipping_can' => [
                 'enabled' => $shipping->enabled(),

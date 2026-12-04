@@ -115,7 +115,7 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->where('groups.0.orders.0.shipment.waybill_id', 'AWB-777')->where('groups.0.orders.0.has_label', true));
 
         // Sudah dibooking: booking kedua ditolak.
-        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertStatus(409);
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasErrors('shipping');
         $this->assertSame(1, Shipment::count());
     }
 
@@ -129,13 +129,13 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'pickup', 'pickup_date' => now()->addDays(10)->toDateString(), 'pickup_time' => '10:00'])->assertSessionHasErrors('pickup_date');
         $this->assertSame(0, Shipment::count());
 
-        $day = now()->addDay()->toDateString();
+        $day = now('Asia/Jakarta')->addDay()->toDateString();
         $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'pickup', 'pickup_date' => $day, 'pickup_time' => '14:30'])->assertSessionHasNoErrors();
 
         $s = Shipment::first();
         $this->assertSame('pickup', $s->shipment_type);
-        $this->assertSame("{$day} 14:30", $s->pickup_at->format('Y-m-d H:i'));
-        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && $r['shipment_type'] === 'PICKUP' && $r['pickup_date'] === $day && $r['pickup_time'] === '14:30');
+        $this->assertSame("{$day} 14:30", $s->pickup_at->setTimezone('Asia/Jakarta')->format('Y-m-d H:i'));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && $r['shipment_type'] === 'PICKUP' && $r['pickup_time'] === "{$day}T14:30:00+07:00");
     }
 
     public function test_order_without_courier_needs_gudang_to_pick_one_and_it_is_remembered()
@@ -171,7 +171,7 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->owner)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertForbidden();
 
         $o->update(['status' => OrderStatus::BelanjaMesir]);
-        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertStatus(409);
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasErrors('shipping');
         $this->assertSame(0, Shipment::count());
     }
 
@@ -209,4 +209,26 @@ class WarehouseBookingTest extends TestCase
         $mesir = User::factory()->role(Role::Mesir)->create();
         $this->actingAs($mesir)->get('/labels')->assertForbidden();
     }
-}
+
+    public function test_bulk_booking_books_every_ready_order_with_one_schedule_and_reports_each()
+    {
+        $this->fakeApi();
+        $a = $this->readyOrder();
+        $b = $this->readyOrder();
+        $c = $this->readyOrder(false); // tanpa ekspedisi: tidak ikut booking massal
+
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->has('bookable', 2)->has('bookSkipped', 1)->where('bookSkipped.0.number', $c->number));
+
+        $day = now('Asia/Jakarta')->addDay()->toDateString();
+        foreach ([$a, $b] as $o) {
+            $this->actingAs($this->gudang)->postJson("/warehouse/orders/{$o->id}/book", ['mode' => 'pickup', 'pickup_date' => $day, 'pickup_time' => '09:00'])
+                ->assertOk()->assertJsonPath('ok', true)->assertJsonPath('waybill_id', 'AWB-777');
+        }
+        $this->assertSame(2, Shipment::where('shipment_type', 'pickup')->count());
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->has('bookable', 0));
+
+        // Jam yang sudah lewat (WIB) ditolak dengan pesan jelas dalam JSON; yang sudah dibooking → 409.
+        $this->actingAs($this->gudang)->postJson("/warehouse/orders/{$c->id}/book", ['mode' => 'pickup', 'pickup_date' => now('Asia/Jakarta')->toDateString(), 'pickup_time' => now('Asia/Jakarta')->subHour()->format('H:i'), 'courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])
+            ->assertStatus(422)->assertJsonPath('ok', false);
+        $this->actingAs($this->gudang)->postJson("/warehouse/orders/{$a->id}/book", ['mode' => 'drop'])->assertStatus(409)->assertJsonPath('ok', false);
+    }}

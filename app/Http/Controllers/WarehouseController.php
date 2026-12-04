@@ -10,6 +10,7 @@ use App\Services\ShippingService;
 use App\Services\WarehouseService;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\Rule;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -87,7 +88,7 @@ class WarehouseController extends Controller
                     'service' => $shipments[$o->id]->service_name,
                     'waybill_id' => $shipments[$o->id]->waybill_id,
                     'type' => $shipments[$o->id]->shipment_type,
-                    'pickup_at' => $shipments[$o->id]->pickup_at?->locale('id')->translatedFormat('j M Y, H.i'),
+                    'pickup_at' => $shipments[$o->id]->pickup_label,
                     'is_test' => $shipments[$o->id]->is_test,
                     'can_refresh' => $ship->driver($shipments[$o->id]->provider)->key() === 'everpro',
                 ] : null,
@@ -103,7 +104,25 @@ class WarehouseController extends Controller
             ])->values(),
         ])->values();
 
+        // Untuk "Booking semua": siap dibooking = lunas, belum punya kurir aktif, dan ekspedisi sudah dipilih saat order dibuat.
+        $bookable = [];
+        $skipped = [];
+        foreach ($orders as $o) {
+            if (isset($shipments[$o->id])) {
+                continue;
+            }
+            if ($o->payment_status !== 'paid') {
+                $skipped[] = ['number' => $o->number, 'why' => 'belum lunas'];
+            } elseif (! $o->courier_company || ! $o->courier_type) {
+                $skipped[] = ['number' => $o->number, 'why' => 'belum ada ekspedisi pilihan (booking satuan di tab Siap packing)'];
+            } else {
+                $bookable[] = ['id' => $o->id, 'number' => $o->number];
+            }
+        }
+
         return Inertia::render('warehouse/index', [
+            'bookable' => $bookable,
+            'bookSkipped' => $skipped,
             'inbound' => $inbound,
             'arrivals' => $arrivals->values(),
             'groups' => $groups,
@@ -149,39 +168,49 @@ class WarehouseController extends Controller
 
     /**
      * Booking kurir oleh Tim Gudang: ekspedisi dari order, serah Drop atau Pickup. Resi masuk otomatis ke order.
-     * Saldo prabayar Everpro dipotong oleh Everpro saat order dibuat; saldo yang kurang ditolak dengan pesan jelas.
+     * Dipanggil satu per satu oleh tombol "Booking semua" (JSON) maupun dari kartu pesanan (redirect).
+     * Jadwal jemput selalu dibaca sebagai waktu WIB. Saldo Everpro yang kurang ditolak dengan pesan jelas.
      */
-    public function book(Request $request, Order $order, ShippingService $shipping): RedirectResponse
+    public function book(Request $request, Order $order, ShippingService $shipping): RedirectResponse|JsonResponse
     {
+        $wib = 'Asia/Jakarta';
         $data = $request->validate([
             'mode' => ['required', Rule::in(['drop', 'pickup'])],
-            'pickup_date' => ['required_if:mode,pickup', 'nullable', 'date_format:Y-m-d', 'after_or_equal:today', 'before_or_equal:'.now()->addDays(7)->toDateString()],
+            'pickup_date' => ['required_if:mode,pickup', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.now($wib)->toDateString(), 'before_or_equal:'.now($wib)->addDays(7)->toDateString()],
             'pickup_time' => ['required_if:mode,pickup', 'nullable', 'date_format:H:i'],
             'courier_company' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9_.:\-]+$/', 'required_with:courier_type'],
             'courier_type' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9_.:\-]+$/', 'required_with:courier_company'],
         ], ['pickup_date.required_if' => 'Pilih tanggal jemput.', 'pickup_time.required_if' => 'Pilih jam jemput.', 'pickup_date.after_or_equal' => 'Tanggal jemput tidak boleh kemarin.', 'pickup_date.before_or_equal' => 'Jadwal jemput maksimal 7 hari ke depan.']);
 
-        $pickupAt = $data['mode'] === 'pickup' ? CarbonImmutable::createFromFormat('Y-m-d H:i', $data['pickup_date'].' '.$data['pickup_time']) : null;
+        $fail = fn (string $msg, int $status = 422) => $request->expectsJson()
+            ? response()->json(['ok' => false, 'message' => $msg], $status)
+            : back()->withErrors(['shipping' => $msg]);
+
+        $pickupAt = $data['mode'] === 'pickup' ? CarbonImmutable::createFromFormat('Y-m-d H:i', $data['pickup_date'].' '.$data['pickup_time'], $wib) : null;
         if ($pickupAt && $pickupAt->isPast()) {
-            return back()->withErrors(['shipping' => 'Jam jemput sudah lewat. Pilih jam yang masih ke depan.']);
+            return $fail('Jam jemput sudah lewat. Pilih jam yang masih ke depan.');
         }
         $courier = ! empty($data['courier_company']) ? ['company' => $data['courier_company'], 'type' => $data['courier_type']] : null;
 
+        if (! $shipping->canBook($order)) {
+            return $fail($shipping->activeShipment($order) ? 'Pesanan ini sudah dibooking.' : 'Pesanan ini belum bisa dibooking: harus lunas dan berstatus siap packing.', 409);
+        }
         try {
             $s = $shipping->bookForWarehouse($order, $data['mode'], $pickupAt, $courier, $request->user());
         } catch (BiteshipException $e) {
-            return back()->withErrors(['shipping' => $e->getMessage()]);
+            return $fail($e->getMessage());
         }
         // Pilihan baru dari Gudang menjadi pilihan order supaya booking ulang memakai ekspedisi yang sama.
         if ($courier && ! $order->courier_type) {
             $order->update(['courier_company' => $courier['company'], 'courier_type' => $courier['type'], 'courier_label' => $s->service_name]);
         }
 
-        return back()->with('success', 'Kurir dibooking.'
+        $msg = 'Kurir dibooking.'
             .($s->waybill_id ? " Nomor resi: {$s->waybill_id}; resi otomatis masuk ke order." : ' Nomor resi belum tersedia'.($shipping->notice ? " ({$shipping->notice})" : '').'; tekan "Ambil resi" beberapa saat lagi.')
-            .($s->is_test ? ' (mode uji coba)' : ''));
-    }
+            .($s->is_test ? ' (mode uji coba)' : '');
 
+        return $request->expectsJson() ? response()->json(['ok' => true, 'message' => $msg, 'waybill_id' => $s->waybill_id]) : back()->with('success', $msg);
+    }
     public function finish(Request $request, int $order, WarehouseService $svc): RedirectResponse
     {
         $svc->finish($order, $request->user());

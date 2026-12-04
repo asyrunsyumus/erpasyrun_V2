@@ -212,7 +212,8 @@ class ShippingService
             'courier_company' => $r['company'] ?? $company,
             'courier_type' => $type,
             'shipment_type' => $mode,
-            'pickup_at' => $mode === 'pickup' ? $pickupAt : null,
+            // Disimpan dalam zona waktu aplikasi; ditampilkan kembali dalam WIB.
+            'pickup_at' => $mode === 'pickup' && $pickupAt ? \Illuminate\Support\Carbon::instance($pickupAt)->setTimezone(config('app.timezone')) : null,
             'service_name' => $r['service_name'],
             'price' => $r['price'],
             'biteship_order_id' => $r['provider_order_id'],

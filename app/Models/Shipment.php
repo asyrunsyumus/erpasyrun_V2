@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -15,6 +16,12 @@ class Shipment extends Model
     protected function casts(): array
     {
         return ['is_test' => 'boolean', 'pickup_at' => 'datetime'];
+    }
+
+    /** Jadwal jemput untuk ditampilkan, dalam WIB (disimpan sebagai waktu aplikasi/UTC). */
+    protected function pickupLabel(): Attribute
+    {
+        return Attribute::get(fn () => $this->pickup_at?->copy()->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('j M Y, H.i').' WIB');
     }
 
     public function order(): BelongsTo

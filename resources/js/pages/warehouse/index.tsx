@@ -1,4 +1,4 @@
-import { BookCourier } from '@/components/book-courier';
+import { BookCourier, BulkBook } from '@/components/book-courier';
 import { Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
 import ErpLayout from '@/layouts/erp-layout';
 import { Head, router, usePage } from '@inertiajs/react';
@@ -81,7 +81,7 @@ interface Arrival {
     schedule: string | null;
 }
 
-export default function Warehouse({ inbound, arrivals, groups, packCount }: { inbound: Inbound[]; arrivals: Arrival[]; groups: Group[]; packCount: number }) {
+export default function Warehouse({ inbound, arrivals, groups, packCount, bookable, bookSkipped }: { inbound: Inbound[]; arrivals: Arrival[]; groups: Group[]; packCount: number; bookable: { id: number; number: string }[]; bookSkipped: { number: string; why: string }[] }) {
     const receiveArrival = (id: number) => router.post(`/warehouse/arrivals/${id}/receive`, {}, { preserveScroll: true });
     const receiveArrivalsAll = () => router.post('/warehouse/arrivals/receive-all', {}, { preserveScroll: true });
     const { errors } = usePage().props as unknown as { errors: Record<string, string> };
@@ -125,6 +125,7 @@ export default function Warehouse({ inbound, arrivals, groups, packCount }: { in
                 />
             </div>
             <ErrorBanner message={errors.finish || errors.line} />
+            <BulkBook targets={bookable} skipped={bookSkipped} />
 
             {tab === 'terima' && arrivals.length > 0 && (
                 <section className="card mb-4">

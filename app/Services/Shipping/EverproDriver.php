@@ -316,12 +316,13 @@ class EverproDriver implements ShippingDriver
         if (! empty($item['signed_key'])) {
             $body['signed_key'] = (string) $item['signed_key'];
         }
-        // Jemput: jadwal dikirim sebagai tanggal dan jam. Nama field ini belum terverifikasi di sandbox;
-        // bila Everpro menolak, pesan aslinya tampil ke Tim Gudang dan booking bisa diulang dengan Drop.
+        // Jemput: Everpro menolak format biasa ("time format is not recognized, please use RFC3339
+        // YYYY-MM-DDTHH:mm:ss+07:00"), jadi jadwal dikirim sebagai RFC3339 zona WIB. Nama field jadwal belum
+        // terverifikasi penuh, maka nilai yang sama dikirim ke kedua nama yang mungkin.
         if ($mode === 'pickup' && ! empty($opts['pickup_at'])) {
-            $at = \Illuminate\Support\Carbon::parse($opts['pickup_at']);
-            $body['pickup_date'] = $at->format('Y-m-d');
-            $body['pickup_time'] = $at->format('H:i');
+            $at = \Illuminate\Support\Carbon::parse($opts['pickup_at'])->setTimezone('Asia/Jakarta')->format('Y-m-d\TH:i:sP');
+            $body['pickup_time'] = $at;
+            $body['pickup_date'] = $at;
         }
 
         // Akun prabayar: pastikan saldo cukup supaya kegagalan bayar tidak membuat order menggantung.
