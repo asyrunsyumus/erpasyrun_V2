@@ -94,7 +94,7 @@ class ProductController extends Controller
             $rules += [
                 'price_egp' => ['required', 'integer', 'min:0'],
                 'price_regular' => ['required', 'integer', 'min:0'],
-                'price_reseller' => ['required', 'integer', 'min:0'],
+                'price_reseller' => ['nullable', 'integer', 'min:0'], // opsional: kosong = pakai harga reguler
             ];
         }
 
@@ -109,6 +109,9 @@ class ProductController extends Controller
 
         $allowed = $request->user()->isOwner() ? [...Product::INFO_FIELDS, ...Product::PRICE_FIELDS] : Product::INFO_FIELDS;
         $values = array_intersect_key($data, array_flip($allowed));
+        if (array_key_exists('price_reseller', $values) && $values['price_reseller'] === null) {
+            $values['price_reseller'] = 0; // opsional: 0 = reseller memakai harga reguler
+        }
         $values['category_id'] = ! empty($data['category'])
             ? Category::firstOrCreate(['name' => trim($data['category'])])->id
             : null;

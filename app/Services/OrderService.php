@@ -66,7 +66,7 @@ class OrderService
             foreach ($lines as $pid => $qty) {
                 $p = $products[$pid];
                 // Harga dikunci saat order dibuat, sesuai tipe pembeli.
-                $col = $customer->type === 'reseller' ? 'price_reseller' : 'price_regular';
+                $col = $p->priceColumn($customer->type);
                 $price = $p->{$col};
                 // Harga diubah di form order → dipakai untuk order ini dan disimpan jadi harga master (semua pembeli tipe ini).
                 if (isset($custom[$pid]) && $custom[$pid] !== (int) $price) {

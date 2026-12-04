@@ -143,7 +143,7 @@ export function QuickProduct({ open, onClose, onCreated }: { open: boolean; onCl
                     <Field label="Harga reguler" error={errs.price_regular}>
                         <MoneyInput value={f.price_regular} onChange={(v) => setF({ ...f, price_regular: v })} />
                     </Field>
-                    <Field label="Harga reseller" error={errs.price_reseller}>
+                    <Field label="Harga reseller (opsional)" error={errs.price_reseller} hint="Kosong = reseller memakai harga reguler.">
                         <MoneyInput value={f.price_reseller} onChange={(v) => setF({ ...f, price_reseller: v })} />
                     </Field>
                 </div>
@@ -163,7 +163,7 @@ export function QuickProduct({ open, onClose, onCreated }: { open: boolean; onCl
                     <Btn type="button" onClick={onClose}>
                         Batal
                     </Btn>
-                    <Btn variant="primary" disabled={busy || !f.title_latin.trim() || !f.price_regular || !f.price_reseller}>
+                    <Btn variant="primary" disabled={busy || !f.title_latin.trim() || !f.price_regular}>
                         {busy ? 'Menyimpan…' : 'Simpan & tambahkan'}
                     </Btn>
                 </div>

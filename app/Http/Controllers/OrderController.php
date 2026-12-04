@@ -97,7 +97,7 @@ class OrderController extends Controller
                 'title_ar' => $p->title_ar,
                 'has_photo' => (bool) $p->photo_path,
                 'weight_grams' => $p->weight_grams,
-                'price' => $type === 'reseller' ? $p->price_reseller : $p->price_regular,
+                'price' => $p->priceFor($type),
                 'stock' => max(0, (int) ($p->stock?->qty ?? 0)),
             ]));
     }
@@ -129,8 +129,9 @@ class OrderController extends Controller
             'title_ar' => ['nullable', 'string', 'max:255'],
             'weight_grams' => ['nullable', 'integer', 'min:1', 'max:50000'],
             'price_regular' => ['required', 'integer', 'min:1', 'max:1000000000'],
-            'price_reseller' => ['required', 'integer', 'min:1', 'max:1000000000'],
-        ], ['title_latin.required' => 'Isi judul kitab.', 'price_regular.required' => 'Isi harga reguler.', 'price_reseller.required' => 'Isi harga reseller.']);
+            'price_reseller' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
+        ], ['title_latin.required' => 'Isi judul kitab.', 'price_regular.required' => 'Isi harga reguler.']);
+        $d['price_reseller'] = $d['price_reseller'] ?? 0; // kosong = reseller memakai harga reguler
         $p = Product::create($d + ['price_egp' => 0, 'is_active' => true]);
         \App\Support\Audit::log('product.quick_create', $p, null, ['sku' => $p->sku, 'title' => $p->title_latin]);
 

@@ -25,6 +25,17 @@ class Product extends Model
         return ['is_active' => 'boolean'];
     }
 
+    /** Kolom harga untuk tipe pembeli. Harga reseller opsional: bila kosong, reseller memakai harga reguler. */
+    public function priceColumn(string $customerType): string
+    {
+        return $customerType === 'reseller' && (int) $this->price_reseller > 0 ? 'price_reseller' : 'price_regular';
+    }
+
+    public function priceFor(string $customerType): int
+    {
+        return (int) $this->{$this->priceColumn($customerType)};
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

@@ -106,6 +106,28 @@ class OrderFormRevisionTest extends TestCase
         $this->actingAs($this->mesir)->postJson('/orders/quick/customer', ['name' => 'X', 'type' => 'reguler'])->assertForbidden();
     }
 
+    public function test_reseller_price_is_optional_and_falls_back_to_regular()
+    {
+        $r = $this->actingAs($this->admin)->postJson('/orders/quick/product', ['title_latin' => 'Tanpa Reseller', 'price_regular' => 90000, 'weight_grams' => 300])->assertCreated();
+        $p = Product::find($r->json('id'));
+        $this->assertSame(0, (int) $p->price_reseller);
+
+        $res = Customer::create(['name' => 'Toko Barokah', 'type' => 'reseller']);
+        $this->actingAs($this->admin)->post('/orders', ['customer_id' => $res->id, 'channel' => 'whatsapp', 'items' => [['product_id' => $p->id, 'qty' => 2]]])->assertSessionHasNoErrors();
+        $this->assertSame(180000, (int) Order::latest('id')->first()->subtotal);
+
+        // Harga yang diedit untuk reseller tanpa harga reseller masuk ke harga reguler.
+        $this->actingAs($this->admin)->post('/orders', ['customer_id' => $res->id, 'channel' => 'whatsapp', 'items' => [['product_id' => $p->id, 'qty' => 1, 'unit_price' => 85000]]])->assertSessionHasNoErrors();
+        $this->assertSame(85000, (int) $p->fresh()->price_regular);
+        $this->assertSame(0, (int) $p->fresh()->price_reseller);
+
+        // Lookup form order menampilkan harga reguler untuk reseller.
+        $this->actingAs($this->admin)->getJson("/orders/lookup/products?type=reseller&q={$p->sku}")->assertJsonPath('0.price', 85000);
+
+        // Owner boleh menyimpan produk tanpa harga reseller.
+        $this->actingAs($this->owner)->post("/products/{$p->id}", ['title_latin' => 'Tanpa Reseller', 'price_egp' => 0, 'price_regular' => 85000, 'price_reseller' => null])->assertSessionHasNoErrors();
+    }
+
     public function test_purchases_always_use_the_standard_rate_from_settings()
     {
         $p = $this->product();

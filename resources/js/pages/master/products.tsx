@@ -222,7 +222,7 @@ export default function Products({ items, filters, isOwner, categories, maktabah
                         <td className="text-right">{p.weight_grams ? `${p.weight_grams} g` : <span className="text-warn text-[13px]">belum diisi</span>}</td>
                         <td className={'text-right ' + (p.stock > 0 ? '' : 'text-ink-3')}>{p.stock}</td>
                         <td className="text-right">{p.price_regular ? rupiah(p.price_regular) : <span className="text-warn text-[13px]">belum diisi</span>}</td>
-                        <td className="text-right">{p.price_reseller ? rupiah(p.price_reseller) : <span className="text-warn text-[13px]">belum diisi</span>}</td>
+                        <td className="text-right">{p.price_reseller ? rupiah(p.price_reseller) : <span className="text-ink-3 text-[13px]">= reguler</span>}</td>
                         <td className="text-right whitespace-nowrap">
                             <Btn size="sm" variant="ghost" onClick={() => setStocking(p)} aria-label="Tambah stok" title="Tambah stok ready">
                                 <PackagePlus className="size-4" />
@@ -357,7 +357,7 @@ export default function Products({ items, filters, isOwner, categories, maktabah
                                 <Field label="Harga jual reguler" error={form.errors.price_regular}>
                                     <MoneyInput value={form.data.price_regular} onChange={(v) => form.setData('price_regular', v)} />
                                 </Field>
-                                <Field label="Harga jual reseller" error={form.errors.price_reseller}>
+                                <Field label="Harga jual reseller (opsional)" error={form.errors.price_reseller} hint="Kosong = reseller memakai harga reguler.">
                                     <MoneyInput value={form.data.price_reseller} onChange={(v) => form.setData('price_reseller', v)} />
                                 </Field>
                             </div>
@@ -374,7 +374,7 @@ export default function Products({ items, filters, isOwner, categories, maktabah
                         editing && (
                             <div className="bg-soft text-ink-2 rounded-xl p-4 text-sm">
                                 Harga reguler <b className="text-ink num">{editing.price_regular ? rupiah(editing.price_regular) : 'belum diisi'}</b> · reseller{' '}
-                                <b className="text-ink num">{editing.price_reseller ? rupiah(editing.price_reseller) : 'belum diisi'}</b>. Harga hanya bisa diubah Owner.
+                                <b className="text-ink num">{editing.price_reseller ? rupiah(editing.price_reseller) : 'sama dengan reguler'}</b>. Harga hanya bisa diubah Owner.
                             </div>
                         )
                     )}

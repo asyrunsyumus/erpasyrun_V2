@@ -328,26 +328,10 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                         {itemError && <p className="text-bad mt-3 text-[13px]">{itemError}</p>}
                     </section>
 
-                    {/* 3. Saluran & pembayaran */}
+                    {/* 3. Pembayaran: order selalu belum bayar sampai dikonfirmasi lunas */}
                     <section className={'card ' + (lines.length ? '' : 'pointer-events-none opacity-50')}>
-                        <h3 className="mb-3 text-base font-semibold">3. Saluran</h3>
-                        <div className="mb-4 grid grid-cols-2 gap-2 sm:max-w-sm">
-                            {(['whatsapp', 'shopee'] as const).map((c) => (
-                                <button
-                                    type="button"
-                                    key={c}
-                                    onClick={() => form.setData('channel', c)}
-                                    className={'h-11 rounded-[10px] border font-medium ' + (form.data.channel === c ? 'border-brand bg-brand-soft text-brand' : 'border-line text-ink-2')}
-                                >
-                                    {c === 'whatsapp' ? 'WhatsApp' : 'Shopee'}
-                                </button>
-                            ))}
-                        </div>
-                        {form.data.channel === 'shopee' ? (
-                            <p className="bg-soft text-ink-2 rounded-xl p-3 text-sm">Pesanan Shopee otomatis dianggap lunas dan tidak dibuatkan invoice.</p>
-                        ) : (
-                            <p className="bg-soft text-ink-2 rounded-xl p-3 text-sm">Order berstatus belum bayar. Kitab dari gudang langsung ditahan; belanja Mesir dimulai setelah Anda menandai lunas di halaman order, usai invoice dikirim.</p>
-                        )}
+                        <h3 className="mb-3 text-base font-semibold">3. Pembayaran</h3>
+                        <p className="bg-soft text-ink-2 rounded-xl p-3 text-sm">Order berstatus belum bayar. Kitab dari gudang langsung ditahan; belanja Mesir dimulai setelah Anda menandai lunas di halaman order, usai invoice dikirim.</p>
                     </section>
 
                     {/* 4. Ongkir lewat penyedia aktif (hanya bila Owner sudah mengaktifkannya) */}

@@ -149,7 +149,7 @@ class ShippingService
             if ($weight < 1) {
                 throw new BiteshipException("Berat kitab \"{$p->title_latin}\" belum diisi.");
             }
-            $price = $customer->type === 'reseller' ? $p->price_reseller : $p->price_regular;
+            $price = $p->priceFor($customer->type);
             $items[] = ['name' => $p->title_latin, 'value' => (int) $price, 'quantity' => (int) $l['qty'], 'weight_grams' => $weight];
         }
 
