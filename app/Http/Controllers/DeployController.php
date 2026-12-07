@@ -36,11 +36,19 @@ class DeployController extends Controller
         }
 
         $log = [];
+        $status = 200;
         foreach ($commands as [$cmd, $args]) {
-            $code = Artisan::call($cmd, $args);
-            $log[] = "$ php artisan $cmd (exit $code)\n".trim(Artisan::output());
+            try {
+                $code = Artisan::call($cmd, $args);
+                $log[] = "$ php artisan $cmd (exit $code)\n".trim(Artisan::output());
+            } catch (\Throwable $e) {
+                // Hanya pemegang token sekali pakai yang bisa sampai sini, jadi pesan galat aman ditampilkan.
+                $log[] = "$ php artisan $cmd GAGAL\n".$e->getMessage();
+                $status = 500;
+                break;
+            }
         }
 
-        return response(implode("\n\n", $log), 200, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store']);
+        return response(implode("\n\n", $log), $status, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store']);
     }
 }

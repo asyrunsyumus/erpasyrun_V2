@@ -20,36 +20,55 @@ return new class extends Migration
             $t->string('status', 32)->change(); // indeks yang sudah ada tetap dipertahankan
         });
 
-        Schema::table('order_items', function (Blueprint $t) {
-            $t->unsignedInteger('qty_indo')->default(0)->after('qty_to_buy');
-        });
+        // MySQL tidak bisa membatalkan perubahan struktur bila gagal di tengah, jadi setiap langkah dibuat
+        // aman diulang (dipakai ulang bila migrasi sempat setengah jalan).
+        if (! Schema::hasColumn('order_items', 'qty_indo')) {
+            Schema::table('order_items', function (Blueprint $t) {
+                $t->unsignedInteger('qty_indo')->default(0)->after('qty_to_buy');
+            });
+        }
 
-        Schema::create('indo_purchases', function (Blueprint $t) {
-            $t->id();
-            $t->foreignId('order_id')->unique()->constrained()->cascadeOnDelete();
-            $t->string('status', 20)->default('to_order')->index(); // to_order | ordered | arrived | cancelled
-            $t->string('note', 255)->nullable();
-            $t->timestamp('ordered_at')->nullable();
-            $t->foreignId('ordered_by')->nullable()->constrained('users');
-            $t->timestamp('arrived_at')->nullable();
-            $t->foreignId('arrived_by')->nullable()->constrained('users');
-            $t->timestamps();
-        });
+        if (! Schema::hasTable('indo_purchases')) {
+            Schema::create('indo_purchases', function (Blueprint $t) {
+                $t->id();
+                $t->foreignId('order_id')->unique()->constrained()->cascadeOnDelete();
+                $t->string('status', 20)->default('to_order')->index(); // to_order | ordered | arrived | cancelled
+                $t->string('note', 255)->nullable();
+                $t->timestamp('ordered_at')->nullable();
+                $t->foreignId('ordered_by')->nullable()->constrained('users');
+                $t->timestamp('arrived_at')->nullable();
+                $t->foreignId('arrived_by')->nullable()->constrained('users');
+                $t->timestamps();
+            });
+        }
 
-        Schema::table('baggage_loads', function (Blueprint $t) {
-            $t->dropUnique(['order_id']);
-        });
-        Schema::table('baggage_loads', function (Blueprint $t) {
-            $t->unique(['baggage_schedule_id', 'order_id']);
-        });
+        // Kunci asing order_id memakai indeks unik lama; beri indeks biasa dulu agar indeks unik boleh dilepas (MySQL).
+        if (! Schema::hasIndex('baggage_loads', 'baggage_loads_order_id_index')) {
+            Schema::table('baggage_loads', function (Blueprint $t) {
+                $t->index('order_id');
+            });
+        }
+        if (Schema::hasIndex('baggage_loads', 'baggage_loads_order_id_unique')) {
+            Schema::table('baggage_loads', function (Blueprint $t) {
+                $t->dropUnique(['order_id']);
+            });
+        }
+        if (! Schema::hasIndex('baggage_loads', 'baggage_loads_baggage_schedule_id_order_id_unique')) {
+            Schema::table('baggage_loads', function (Blueprint $t) {
+                $t->unique(['baggage_schedule_id', 'order_id']);
+            });
+        }
 
-        Schema::create('baggage_load_items', function (Blueprint $t) {
-            $t->id();
-            $t->foreignId('baggage_load_id')->constrained('baggage_loads')->cascadeOnDelete();
-            $t->foreignId('product_id')->constrained()->restrictOnDelete();
-            $t->unsignedInteger('qty');
-            $t->unique(['baggage_load_id', 'product_id']);
-        });
+        $fresh = ! Schema::hasTable('baggage_load_items');
+        if ($fresh) {
+            Schema::create('baggage_load_items', function (Blueprint $t) {
+                $t->id();
+                $t->foreignId('baggage_load_id')->constrained('baggage_loads')->cascadeOnDelete();
+                $t->foreignId('product_id')->constrained()->restrictOnDelete();
+                $t->unsignedInteger('qty');
+                $t->unique(['baggage_load_id', 'product_id']);
+            });
+        }
 
         // Data lama: kebutuhan belanja Mesir untuk kitab supplier Indonesia yang belum dibeli sama sekali
         // dipindah ke jalur Indo supaya tidak lagi muncul di daftar belanja Mesir.
@@ -82,7 +101,7 @@ return new class extends Migration
         }
 
         // Data lama: setiap pesanan terpasang utuh di satu jadwal, jadi seluruh kitab belanjanya ikut di jadwal itu.
-        foreach (DB::table('baggage_loads')->get(['id', 'order_id']) as $load) {
+        foreach ($fresh || DB::table('baggage_load_items')->doesntExist() ? DB::table('baggage_loads')->get(['id', 'order_id']) : [] as $load) {
             $rows = DB::table('order_items')->where('order_id', $load->order_id)->where('qty_to_buy', '>', 0)
                 ->groupBy('product_id')->get(['product_id', DB::raw('SUM(qty_to_buy) as qty')]);
             $grams = 0;
