@@ -266,7 +266,7 @@ class ShippingService
     /** Tombol "Ambil resi / Perbarui status". */
     public function refresh(Order $order, User $user): Shipment
     {
-        $shipment = $this->activeShipment($order) ?? abort(404);
+        $shipment = $this->activeShipment($order) ?? throw new BiteshipException('Pesanan ini belum punya pengiriman aktif (mungkin sudah dibatalkan). Booking kurir dulu.');
         $driver = $this->driver($shipment->provider);
         $upd = $driver->refresh($shipment);
         $this->notice = $driver instanceof EverproDriver ? $driver->notice : null;
@@ -286,7 +286,7 @@ class ShippingService
      */
     public function setWaybill(Order $order, string $waybill, User $user): Shipment
     {
-        $shipment = $this->activeShipment($order) ?? abort(404);
+        $shipment = $this->activeShipment($order) ?? throw new BiteshipException('Pesanan ini belum punya pengiriman aktif (mungkin sudah dibatalkan). Booking kurir dulu.');
         $shipment->forceFill(['waybill_id' => $waybill])->save();
         Audit::log('shipping.waybill_manual', $order, null, ['waybill' => $waybill]);
         $this->attachLabel($shipment, $user);
@@ -296,7 +296,7 @@ class ShippingService
 
     public function cancel(Order $order, string $reason, User $user): Shipment
     {
-        $shipment = $this->activeShipment($order) ?? abort(404);
+        $shipment = $this->activeShipment($order) ?? throw new BiteshipException('Pesanan ini tidak punya pengiriman aktif untuk dibatalkan.');
         $driver = $this->driver($shipment->provider);
         if (! $driver->supportsCancel()) {
             throw new BiteshipException("Pengiriman {$driver->label()} dibatalkan lewat dashboard {$driver->label()}.");

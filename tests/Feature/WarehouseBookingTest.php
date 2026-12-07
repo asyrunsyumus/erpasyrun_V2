@@ -295,4 +295,14 @@ class WarehouseBookingTest extends TestCase
         $svc->approve((int) DB::table('cancellations')->value('id'), 0, null, null, $this->owner);
         $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->where('cancelled.orders.0.final', true));
     }
+
+    public function test_refreshing_or_pasting_a_waybill_without_active_shipment_explains_instead_of_404()
+    {
+        $this->fakeApi();
+        $o = $this->readyOrder();
+
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/refresh")->assertSessionHasErrors('shipping');
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => '201919735813'])->assertSessionHasErrors('shipping');
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancel", ['reason' => 'tes'])->assertSessionHasErrors('shipping');
+    }
 }

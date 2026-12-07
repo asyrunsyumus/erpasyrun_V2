@@ -76,7 +76,11 @@ class ShippingController extends Controller
     public function waybill(Request $request, Order $order, ShippingService $shipping): RedirectResponse
     {
         $data = $request->validate(['waybill' => ['required', 'string', 'max:40', 'regex:/^[A-Za-z0-9\-]{5,40}$/']], ['waybill.required' => 'Isi nomor resi.', 'waybill.regex' => 'Nomor resi hanya huruf, angka, dan tanda minus (5-40 karakter).']);
-        $s = $shipping->setWaybill($order, trim($data['waybill']), $request->user());
+        try {
+            $s = $shipping->setWaybill($order, trim($data['waybill']), $request->user());
+        } catch (BiteshipException $e) {
+            return back()->withErrors(['shipping' => $e->getMessage()]);
+        }
 
         return back()->with('success', 'Nomor resi disimpan: '.$s->waybill_id.'.'.(DB::table('shipping_labels')->where('order_id', $order->id)->exists() ? ' Resi PDF sudah masuk ke order.' : ' Resi PDF belum bisa diambil; tekan "Perbarui status" nanti atau unggah manual.'));
     }
