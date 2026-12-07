@@ -155,6 +155,12 @@ class EverproClient
         return $this->request('GET', '/shipment/v1/orders/'.self::seg($clientOrderNo).'/awb')['data'] ?? [];
     }
 
+    /** Rincian order (dicoba sebagai cadangan bila endpoint AWB tidak memuat nomor resi). */
+    public function detail(string $identifier): array
+    {
+        return $this->request('GET', '/shipment/v1/orders/'.self::seg($identifier))['data'] ?? [];
+    }
+
     public function labelUrl(string $awb): ?string
     {
         $u = $this->request('GET', '/shipment/v1/orders/'.self::seg($awb).'/label')['data']['url_label_pdf'] ?? null;

@@ -31,6 +31,8 @@ class PurchaseController extends Controller
             ->join('products as p', 'p.id', '=', 'n.product_id')
             ->leftJoin('maktabahs as m', 'm.id', '=', 'p.primary_maktabah_id')
             ->where('n.status', 'open')
+            // Kitab dari supplier Indonesia punya jalur sendiri (menu Belanja Indo), tidak ikut belanja Mesir.
+            ->where(fn ($q) => $q->whereNull('m.name')->orWhere('m.name', 'not like', '(Indo)%'))
             ->groupBy('p.id', 'p.sku', 'p.title_latin', 'p.title_ar', 'p.author', 'p.photo_path', 'p.price_egp', 'p.weight_grams', 'p.primary_maktabah_id', 'm.name')
             ->orderBy('m.name')->orderBy('p.title_latin')
             ->get([

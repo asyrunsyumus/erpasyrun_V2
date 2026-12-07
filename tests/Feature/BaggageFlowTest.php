@@ -86,12 +86,13 @@ class BaggageFlowTest extends TestCase
         $b = $this->readyOrder($this->heavy, 2); // 2 kg
         $c = $this->readyOrder($this->light, 1); // 0,2 kg
 
-        $sid = $this->schedule(3); // muat a (2) lalu b tidak muat (4) → c (2,2) muat
+        $sid = $this->schedule(3); // a (2 kg) utuh; b (2 buah @1 kg) dipecah: 1 buah muat di sisa 1 kg; c menunggu
 
         $this->assertSame(OrderStatus::DalamBagasi, $a->refresh()->status);
         $this->assertSame(OrderStatus::MenungguBagasi, $b->refresh()->status);
-        $this->assertSame(OrderStatus::DalamBagasi, $c->refresh()->status);
-        $this->assertSame(2200, (int) DB::table('baggage_loads')->where('baggage_schedule_id', $sid)->sum('weight_grams'));
+        $this->assertSame(OrderStatus::MenungguBagasi, $c->refresh()->status);
+        $this->assertSame(1000, (int) DB::table('baggage_loads')->where('order_id', $b->id)->sum('weight_grams'));
+        $this->assertSame(3000, (int) DB::table('baggage_loads')->where('baggage_schedule_id', $sid)->sum('weight_grams'));
     }
 
     public function test_empty_quota_means_unlimited()

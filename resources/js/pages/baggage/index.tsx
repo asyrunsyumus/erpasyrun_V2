@@ -10,6 +10,7 @@ interface Waiting {
     number: string;
     customer: string;
     grams: number;
+    partial?: boolean;
     days: number;
 }
 interface Schedule {
@@ -21,7 +22,7 @@ interface Schedule {
     quota_grams: number | null;
     cost_idr: number;
     used_grams: number;
-    orders: { id: number; number: string; customer: string; grams: number; status: string; reserved: boolean }[];
+    orders: { id: number; number: string; customer: string; grams: number; status: string; reserved: boolean; split?: boolean }[];
     restocks: { id: number; title: string; qty: number; grams: number }[];
     lines_total: number;
     lines_received: number;
@@ -139,7 +140,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
                                 title={o.reserved ? `${o.customer} — kuota dipesan, belum selesai dibelanjakan` : o.customer}
                             >
                                 {o.number} · {kg(o.grams)}
-                                {o.reserved && ' · dipesan'}
+                                {o.reserved && ' · dipesan'}{o.split && ' · sebagian'}
                             </Link>
                         ))}
                     </div>
@@ -187,7 +188,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
                     <div className="mt-3 flex flex-wrap gap-1.5">
                         {waiting.map((w) => (
                             <Link key={w.id} href={`/orders/${w.id}`} className="bg-surface border-line hover:border-brand num rounded-lg border px-2.5 py-1.5 text-[13px]">
-                                <b className="font-medium">{w.number}</b> · {kg(w.grams)} · <span className={w.days >= 5 ? 'text-warn font-medium' : 'text-ink-3'}>{w.days} hari</span>
+                                <b className="font-medium">{w.number}</b>{w.partial && ' (sisa)'} · {kg(w.grams)} · <span className={w.days >= 5 ? 'text-warn font-medium' : 'text-ink-3'}>{w.days} hari</span>
                             </Link>
                         ))}
                     </div>

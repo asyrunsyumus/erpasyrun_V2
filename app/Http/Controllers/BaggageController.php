@@ -26,7 +26,8 @@ class BaggageController extends Controller
                 'id' => $o->id,
                 'number' => $o->number,
                 'customer' => $o->customer,
-                'grams' => $svc->orderWeight($o->id),
+                'grams' => $svc->remainingWeight($o->id) ?: $svc->orderWeight($o->id), // sisa yang belum punya kuota
+                'partial' => DB::table('baggage_loads')->where('order_id', $o->id)->exists(),
                 'days' => $o->status_changed_at ? (int) CarbonImmutable::parse($o->status_changed_at)->diffInDays($today, true) : 0,
             ]);
 
@@ -50,7 +51,7 @@ class BaggageController extends Controller
                     'quota_grams' => $s->quota_grams,
                     'cost_idr' => (int) $s->cost_idr,
                     'used_grams' => $svc->usedGrams($s->id),
-                    'orders' => $orders->map(fn ($o) => ['id' => $o->id, 'number' => $o->number, 'customer' => $o->customer, 'grams' => (int) $o->weight_grams, 'status' => $o->status, 'reserved' => (bool) $o->reserved]),
+                    'orders' => $orders->map(fn ($o) => ['id' => $o->id, 'number' => $o->number, 'customer' => $o->customer, 'grams' => (int) $o->weight_grams, 'status' => $o->status, 'reserved' => (bool) $o->reserved, 'split' => $svc->unallocated($o->id) !== [] || DB::table('baggage_loads')->where('order_id', $o->id)->count() > 1]),
                     'restocks' => $restocks->map(fn ($r) => ['id' => $r->id, 'title' => $r->title_latin, 'qty' => (int) $r->qty_needed - (int) $r->qty_fulfilled, 'grams' => (int) $r->weight_grams]),
                     'lines_total' => (clone $lines)->count(),
                     'lines_received' => (clone $lines)->whereNotNull('received_at')->count(),

@@ -30,6 +30,7 @@ class Navigation
             'products' => ['group' => 'Barang', 'label' => 'Produk (Kitab)', 'icon' => 'book', 'path' => '/products', 'roles' => [Role::Owner, Role::Admin]],
             'maktabahs' => ['group' => 'Barang', 'label' => 'Maktabah', 'icon' => 'store', 'path' => '/maktabahs', 'roles' => [Role::Owner, Role::Mesir]],
             'purchases' => ['group' => 'Barang', 'label' => 'Belanja Mesir', 'icon' => 'bag', 'path' => '/purchases', 'roles' => [Role::Owner, Role::Mesir]],
+            'indo' => ['group' => 'Barang', 'label' => 'Belanja Indo', 'icon' => 'bag', 'path' => '/indo', 'roles' => [Role::Owner, Role::Admin]],
             'baggage' => ['group' => 'Barang', 'label' => 'Jadwal Bagasi', 'icon' => 'plane', 'path' => '/baggage', 'roles' => [Role::Owner]],
             'warehouse' => ['group' => 'Barang', 'label' => 'Gudang & Packing', 'icon' => 'box', 'path' => '/warehouse', 'roles' => [Role::Gudang]],
             'warehouse_progress' => ['group' => 'Barang', 'label' => 'Progres Gudang', 'icon' => 'layers', 'path' => '/warehouse-progress', 'roles' => [Role::Owner]],

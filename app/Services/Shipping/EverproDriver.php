@@ -27,6 +27,9 @@ class EverproDriver implements ShippingDriver
     /** Kategori hasil cek ongkir yang dipakai. Instan dan same-day butuh koordinat, belum didukung. */
     private const CATEGORIES = ['regular', 'express', 'cargo'];
 
+    /** Penjelasan dari Everpro bila nomor resi belum bisa diambil (mis. order belum dibayar), untuk ditampilkan ke pengguna. */
+    public ?string $notice = null;
+
     public function __construct(private EverproClient $api) {}
 
     public function key(): string
@@ -301,7 +304,7 @@ class EverproDriver implements ShippingDriver
             'package_price' => max(1, $t['value']),
             'package_type_id' => (int) Settings::get('everpro_package_type_id', '1'),
             'shipment_type' => strtoupper($mode),
-            'shipping_note' => self::safeText((string) ($ctx['note'] ?? ''), 150, '-'),
+            'shipping_note' => self::safeText((string) ($ctx['note'] ?? ''), 200, '-'),
             'shipper_name' => $shipperName,
             'shipper_phone' => $shipperPhone,
             'shipper_address' => mb_substr((string) $o['address'], 0, 250),
@@ -327,7 +330,8 @@ class EverproDriver implements ShippingDriver
 
         // Akun prabayar: pastikan saldo cukup supaya kegagalan bayar tidak membuat order menggantung.
         $this->assertBalance($price);
-        $this->api->createOrder($body);
+        $created = $this->api->createOrder($body);
+        $everproNo = self::pick((array) ($created['data'] ?? []), ['order_no', 'order_number', 'order_id', 'id', 'order.order_no']);
 
         // Order sudah terbentuk di Everpro. Nomor resi diminta setelahnya; bila belum siap, menyusul
         // lewat callback atau tombol "Ambil resi" (pengiriman tetap kita simpan supaya tidak hilang).
@@ -335,7 +339,7 @@ class EverproDriver implements ShippingDriver
         $notice = null;
         try {
             $this->api->generateAwb($ref);
-            $waybill = ($this->api->awb($ref)['awb_number'] ?? null) ?: null;
+            $waybill = self::awbFrom($this->api->awb($ref));
             if (! $waybill) {
                 $notice = 'Everpro belum mengeluarkan nomor resi untuk order ini.';
             }
@@ -347,7 +351,7 @@ class EverproDriver implements ShippingDriver
         return [
             'service_name' => trim($n['courier_name'].' '.$n['service_name']),
             'price' => $price,
-            'provider_order_id' => null,
+            'provider_order_id' => $everproNo !== '' ? mb_substr($everproNo, 0, 100) : null,
             'tracking_id' => $ref, // client_order_no di Everpro (unik per booking)
             'waybill_id' => $waybill,
             'status' => 'WAITING',
@@ -374,24 +378,67 @@ class EverproDriver implements ShippingDriver
         $this->api->cancel(self::ref($shipment), $reason);
     }
 
+    /** Nomor resi dari respons Everpro; namanya dibaca dengan beberapa kemungkinan karena respons belum terverifikasi penuh. */
+    private static function awbFrom(array $d): ?string
+    {
+        foreach (['awb_number', 'awb', 'airwaybill', 'airway_bill', 'waybill', 'waybill_id', 'resi', 'tracking_number', 'awb.awb_number'] as $k) {
+            $v = str_contains($k, '.') ? data_get($d, $k) : ($d[$k] ?? null);
+            if ((is_string($v) || is_int($v)) && trim((string) $v) !== '') {
+                return trim((string) $v);
+            }
+        }
+        // Respons bisa berupa daftar (satu elemen per paket).
+        if (isset($d[0]) && is_array($d[0])) {
+            return self::awbFrom($d[0]);
+        }
+
+        return null;
+    }
+
     public function refresh(Shipment $shipment): array
     {
-        $ref = self::ref($shipment);
+        $this->notice = null;
         $out = [];
         if (! $shipment->waybill_id) {
-            try {
-                $this->api->generateAwb($ref);
-            } catch (BiteshipException) {
-                // mungkin sudah pernah dibuat; lanjut ambil AWB-nya
+            // Referensi kita (client_order_no) dulu, lalu nomor order milik Everpro (TRD...) bila ada.
+            $ids = array_values(array_unique(array_filter([self::ref($shipment), (string) $shipment->biteship_order_id])));
+            $why = null;
+            foreach ($ids as $id) {
+                try {
+                    $this->api->generateAwb($id);
+                } catch (BiteshipException $e) {
+                    $why = $e->getMessage(); // mis. order belum dibayar; tetap coba ambil AWB-nya
+                }
+                try {
+                    $awb = self::awbFrom($this->api->awb($id));
+                } catch (BiteshipException $e) {
+                    $awb = null;
+                    $why = $e->getMessage();
+                }
+                if (! $awb) {
+                    try {
+                        $awb = self::awbFrom($this->api->detail($id));
+                    } catch (BiteshipException) {
+                        // endpoint rincian tidak tersedia; abaikan
+                    }
+                }
+                if ($awb) {
+                    $out['waybill_id'] = $awb;
+                    $why = null;
+                    break;
+                }
             }
-            $awb = $this->api->awb($ref)['awb_number'] ?? null;
-            if ($awb) {
-                $out['waybill_id'] = (string) $awb;
+            if (empty($out['waybill_id'])) {
+                $this->notice = 'Everpro belum mengeluarkan nomor resi. Pastikan order sudah dibayar di web Everpro (tombol Bayar), lalu coba lagi.'.($why ? ' Pesan Everpro: '.$why : '');
             }
         }
         $awb = $out['waybill_id'] ?? $shipment->waybill_id;
         if ($awb) {
-            $code = $this->api->track($awb)['tracking_code'] ?? null;
+            try {
+                $code = $this->api->track($awb)['tracking_code'] ?? null;
+            } catch (BiteshipException) {
+                $code = null;
+            }
             if (is_string($code) && $code !== '') {
                 $out['status'] = $code;
             }

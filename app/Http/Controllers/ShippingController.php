@@ -9,6 +9,7 @@ use App\Services\ShippingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /** Cek ongkir, booking, resi, dan pembatalan pengiriman dari halaman order (Owner & Admin). */
@@ -68,7 +69,16 @@ class ShippingController extends Controller
             return back()->withErrors(['shipping' => $e->getMessage()]);
         }
 
-        return back()->with('success', $s->waybill_id ? "Diperbarui. Nomor resi: {$s->waybill_id}." : 'Nomor resi belum tersedia dari kurir. Coba lagi sebentar lagi.');
+        return back()->with('success', $s->waybill_id ? "Diperbarui. Nomor resi: {$s->waybill_id}." : ($shipping->notice ?: 'Nomor resi belum tersedia dari kurir. Coba lagi sebentar lagi.'));
+    }
+
+    /** Isi nomor resi manual (dari web penyedia) bila pengambilan otomatis belum berhasil. */
+    public function waybill(Request $request, Order $order, ShippingService $shipping): RedirectResponse
+    {
+        $data = $request->validate(['waybill' => ['required', 'string', 'max:40', 'regex:/^[A-Za-z0-9\-]{5,40}$/']], ['waybill.required' => 'Isi nomor resi.', 'waybill.regex' => 'Nomor resi hanya huruf, angka, dan tanda minus (5-40 karakter).']);
+        $s = $shipping->setWaybill($order, trim($data['waybill']), $request->user());
+
+        return back()->with('success', 'Nomor resi disimpan: '.$s->waybill_id.'.'.(DB::table('shipping_labels')->where('order_id', $order->id)->exists() ? ' Resi PDF sudah masuk ke order.' : ' Resi PDF belum bisa diambil; tekan "Perbarui status" nanti atau unggah manual.'));
     }
 
     public function cancel(Request $request, Order $order, ShippingService $shipping): RedirectResponse

@@ -21,6 +21,36 @@ export interface ShipmentInfo {
     pickup_at?: string | null;
 }
 
+/**
+ * Order Everpro baru terbentuk setelah booking, tetapi nomor resi baru keluar sesudah dibayar di web Everpro
+ * (Everpro meminta PIN, jadi tidak bisa dibayar otomatis dari ERP). Bila nomor resi tidak ikut masuk,
+ * nomornya bisa ditempel di sini; resi PDF-nya lalu diambil otomatis.
+ */
+export function WaybillEntry({ action, reference }: { action: string; reference?: string | null }) {
+    const f = useForm({ waybill: '' });
+
+    return (
+        <form
+            className="mt-1 grid w-full gap-1.5"
+            onSubmit={(e) => {
+                e.preventDefault();
+                f.post(action, { preserveScroll: true, onSuccess: () => f.reset() });
+            }}
+        >
+            <p className="text-ink-3 text-[12.5px]">
+                Order di Everpro dibayar manual di web Everpro (tombol Bayar{reference ? `, cari ${reference}` : ''}), lalu tekan Ambil resi. Bila nomor resi tidak ikut masuk, tempel di sini:
+            </p>
+            <div className="flex gap-2">
+                <input className="border-input num h-9 min-w-0 flex-1 rounded-[10px] border px-3 text-sm" value={f.data.waybill} onChange={(e) => f.setData('waybill', e.target.value)} placeholder="Nomor resi dari Everpro" />
+                <Btn size="sm" disabled={f.processing || f.data.waybill.trim().length < 5}>
+                    Simpan resi
+                </Btn>
+            </div>
+            {f.errors.waybill && <p className="text-bad text-[13px]">{f.errors.waybill}</p>}
+        </form>
+    );
+}
+
 /** Status pengiriman dari Biteship dan Everpro dalam bahasa sehari-hari. */
 export const SHIPMENT_STATUS: Record<string, string> = {
     // Biteship
@@ -147,6 +177,7 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
                     <p className="text-ink-2">
                         Nomor resi: <b className="num text-ink font-medium select-all">{shipment.waybill_id ?? 'menyusul dari kurir'}</b>
                     </p>
+                    {shipment.active && shipment.can_refresh && !shipment.waybill_id && <WaybillEntry action={`/orders/${orderId}/shipping/waybill`} reference={orderNumber} />}
                     {shipment.active && (shipment.can_refresh || shipment.can_cancel) && (
                         <div className="mt-1 flex flex-wrap gap-2">
                             {shipment.can_refresh && (

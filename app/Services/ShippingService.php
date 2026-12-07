@@ -107,7 +107,9 @@ class ShippingService
     {
         $order->loadMissing('customer', 'items.product');
         $items = [];
+        $parts = [];
         foreach ($order->items as $i) {
+            $parts[] = $i->product->title_latin.' ('.(int) $i->qty.' pcs)';
             $weight = (int) $i->product->weight_grams;
             if ($weight < 1) {
                 throw new BiteshipException("Berat kitab \"{$i->product->title_latin}\" belum diisi. Lengkapi dulu di menu Produk.");
@@ -115,7 +117,7 @@ class ShippingService
             $items[] = ['name' => $i->product->title_latin, 'value' => (int) $i->unit_price, 'quantity' => (int) $i->qty, 'weight_grams' => $weight];
         }
 
-        return ['reference' => $order->number, 'note' => "Pesanan {$order->number}", 'destination' => $this->destination($order->customer), 'items' => $items];
+        return ['reference' => $order->number, 'note' => "Pesanan {$order->number} - ".implode(', ', $parts), 'destination' => $this->destination($order->customer), 'items' => $items];
     }
 
     // ---------------------------------------------------------------- cek ongkir
@@ -265,13 +267,29 @@ class ShippingService
     public function refresh(Order $order, User $user): Shipment
     {
         $shipment = $this->activeShipment($order) ?? abort(404);
-        $upd = $this->driver($shipment->provider)->refresh($shipment);
+        $driver = $this->driver($shipment->provider);
+        $upd = $driver->refresh($shipment);
+        $this->notice = $driver instanceof EverproDriver ? $driver->notice : null;
         if ($upd) {
             $shipment->forceFill($upd)->save();
         }
         if ($shipment->waybill_id && ! DB::table('shipping_labels')->where('order_id', $order->id)->exists()) {
             $this->attachLabel($shipment, $user);
         }
+
+        return $shipment->refresh();
+    }
+
+    /**
+     * Nomor resi diisi manual (dari web penyedia) bila pengambilan otomatis belum berhasil.
+     * Resi PDF lalu diambil dari penyedia dengan nomor itu.
+     */
+    public function setWaybill(Order $order, string $waybill, User $user): Shipment
+    {
+        $shipment = $this->activeShipment($order) ?? abort(404);
+        $shipment->forceFill(['waybill_id' => $waybill])->save();
+        Audit::log('shipping.waybill_manual', $order, null, ['waybill' => $waybill]);
+        $this->attachLabel($shipment, $user);
 
         return $shipment->refresh();
     }

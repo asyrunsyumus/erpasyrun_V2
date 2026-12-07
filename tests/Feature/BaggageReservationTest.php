@@ -108,12 +108,12 @@ class BaggageReservationTest extends TestCase
         $b = $this->schedule(null, 14);
 
         $o1 = $this->order(2); // 2 kg → A
-        $o2 = $this->order(2); // 4 kg total > 3 kg → B
-        $o3 = $this->order(1); // 1 kg → muat di sisa A
+        $o2 = $this->order(2); // sisa A hanya 1 kg: 1 buah ke A, sisanya 1 buah ke B (pesanan dipecah)
+        $o3 = $this->order(1); // A sudah penuh → B
 
         $this->assertSame($a, (int) $this->load($o1)->baggage_schedule_id);
-        $this->assertSame($b, (int) $this->load($o2)->baggage_schedule_id);
-        $this->assertSame($a, (int) $this->load($o3)->baggage_schedule_id);
+        $this->assertSame([$a => 1000, $b => 1000], DB::table('baggage_loads')->where('order_id', $o2->id)->pluck('weight_grams', 'baggage_schedule_id')->map(fn ($g) => (int) $g)->all());
+        $this->assertSame($b, (int) $this->load($o3)->baggage_schedule_id);
     }
 
     public function test_order_waits_for_a_schedule_and_is_reserved_when_one_is_created()
@@ -163,13 +163,14 @@ class BaggageReservationTest extends TestCase
         $this->assertSame(2000, (int) DB::table('baggage_restocks')->where('baggage_schedule_id', $s)->value('weight_grams'));
         $this->assertSame(2000, app(BaggageService::class)->usedGrams($s));
 
-        // Pesanan 2 kg tidak muat lagi (sisa 1 kg).
+        // Pesanan 2 kg hanya muat 1 buah (sisa 1 kg); sisanya menunggu.
         $o = $this->order(2);
-        $this->assertNull($this->load($o));
+        $this->assertSame(1000, (int) $this->load($o)->weight_grams);
 
         $need = (int) DB::table('restock_needs')->value('id');
         $this->actingAs($this->owner)->post("/purchases/restock/{$need}/cancel")->assertSessionHasNoErrors();
         $this->assertSame(0, DB::table('baggage_restocks')->count());
+        $this->assertSame(2000, (int) $this->load($o)->weight_grams);
         $this->assertTrue((bool) $this->load($o)->reserved);
     }
 

@@ -3,6 +3,8 @@ export function StatusBadge({ status, label }: { status: string; label: string }
     const tone: Record<string, string> = {
         menunggu_bayar: 'bg-warn-soft text-warn',
         belanja_mesir: 'bg-gold-soft text-gold-ink',
+        belanja_indo: 'bg-gold-soft text-gold-ink',
+        perjalanan_indo: 'bg-brand-soft text-brand',
         menunggu_bagasi: 'bg-gold-soft text-gold-ink',
         dalam_bagasi: 'bg-brand-soft text-brand',
         siap_packing: 'bg-brand-soft text-brand',

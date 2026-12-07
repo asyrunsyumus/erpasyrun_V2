@@ -86,16 +86,10 @@ export default function Invoice({ shop, invoice: inv }: Props) {
                         <p className="mb-1 text-xs font-medium tracking-wide text-[#7f8c91] uppercase">Ditagihkan kepada</p>
                         <p className="font-medium">{inv.customer.name}</p>
                         {inv.customer.phone && <p>{inv.customer.phone}</p>}
-                        <p className="text-[#4b5b62]">{[inv.customer.address, inv.customer.city].filter(Boolean).join(', ')}</p>
                     </div>
                     <div className="text-right">
-                        <p className="mb-1 text-xs font-medium tracking-wide text-[#7f8c91] uppercase">Status</p>
-                        {inv.paid ? (
-                            <p className="font-semibold text-[#2f8a5b]">LUNAS{inv.paid_at && ` · ${inv.paid_at}`}</p>
-                        ) : (
-                            <p className="font-semibold text-[#a86e14]">BELUM DIBAYAR</p>
-                        )}
-                        <p className="mt-1 text-[#4b5b62]">Order {inv.order_number}</p>
+                        <p className="mb-1 text-xs font-medium tracking-wide text-[#7f8c91] uppercase">Order</p>
+                        <p className="font-semibold">{inv.order_number}</p>
                     </div>
                 </div>
 
@@ -146,7 +140,7 @@ export default function Invoice({ shop, invoice: inv }: Props) {
 
                 {(shop.bank || shop.note) && (
                     <footer className="mt-10 border-t border-[#e3e6e3] pt-4 text-sm text-[#4b5b62]">
-                        {shop.bank && <p className="whitespace-pre-line">Pembayaran ke: {shop.bank}</p>}
+                        {shop.bank && <p className="whitespace-pre-line">Pembayaran ke:{"\n"}{shop.bank}</p>}
                         {shop.note && <p className="mt-2 whitespace-pre-line">{shop.note}</p>}
                     </footer>
                 )}

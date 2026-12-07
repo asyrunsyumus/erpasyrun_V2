@@ -16,6 +16,8 @@ class DashboardController extends Controller
     private const STAGES = [
         'menunggu_bayar' => ['label' => 'Menunggu bayar', 'limit' => 3],
         'belanja_mesir' => ['label' => 'Belanja di Mesir', 'limit' => 5],
+        'belanja_indo' => ['label' => 'Belanja di Indo', 'limit' => 3],
+        'perjalanan_indo' => ['label' => 'Dalam perjalanan (Indo)', 'limit' => 7],
         'menunggu_bagasi' => ['label' => 'Menunggu bagasi', 'limit' => 5],
         'dalam_bagasi' => ['label' => 'Dalam perjalanan', 'limit' => 14],
         'siap_packing' => ['label' => 'Siap packing', 'limit' => 2],
@@ -67,6 +69,16 @@ class DashboardController extends Controller
             ];
         }
 
+        if (in_array($role, [Role::Owner, Role::Admin], true)) {
+            $tasks[] = [
+                'count' => DB::table('indo_purchases')->where('status', 'to_order')->count(),
+                'title' => 'Kitab perlu dipesan ke supplier Indonesia',
+                'detail' => 'Pesan ke supplier, lalu tandai sudah dipesan',
+                'action' => 'Buka Belanja Indo',
+                'href' => '/indo',
+            ];
+        }
+
         if ($role === Role::Admin) {
             $tasks[] = [
                 'count' => DB::table('orders')->whereNull('deleted_at')->where('payment_status', 'unpaid')->where('channel', 'whatsapp')->whereNot('status', 'dibatalkan')->count(),
@@ -104,6 +116,13 @@ class DashboardController extends Controller
                 'action' => 'Terima barang',
                 'href' => '/warehouse',
                 'urgent' => true,
+            ];
+            $tasks[] = [
+                'count' => DB::table('indo_purchases')->where('status', 'ordered')->count(),
+                'title' => 'Kiriman supplier Indonesia belum dikonfirmasi',
+                'detail' => 'Cocokkan barang yang sampai, lalu konfirmasi',
+                'action' => 'Terima barang',
+                'href' => '/warehouse',
             ];
             $tasks[] = [
                 'count' => DB::table('orders')->whereNull('deleted_at')->where('status', 'siap_packing')->count(),

@@ -1,5 +1,6 @@
 import { BookCourier, BulkBook } from '@/components/book-courier';
 import { Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
+import { WaybillEntry } from '@/components/resi-panel';
 import ErpLayout from '@/layouts/erp-layout';
 import { Head, router, usePage } from '@inertiajs/react';
 import { BookOpen, Check, Package, Plane, Printer, Truck, User } from 'lucide-react';
@@ -81,11 +82,24 @@ interface Arrival {
     schedule: string | null;
 }
 
-export default function Warehouse({ inbound, arrivals, groups, packCount, bookable, bookSkipped }: { inbound: Inbound[]; arrivals: Arrival[]; groups: Group[]; packCount: number; bookable: { id: number; number: string }[]; bookSkipped: { number: string; why: string }[] }) {
+interface IndoOrder {
+    id: number;
+    number: string;
+    customer: string;
+    ordered: string;
+    items: { product_id: number; qty: number; title_latin: string; title_ar: string | null; has_photo: boolean; supplier: string | null }[];
+}
+interface Cancelled {
+    orders: { id: number; number: string; customer: string; reason: string | null; final: boolean; at: string; items: string[]; resi: string | null }[];
+    labels: { number: string; customer: string; courier: string; waybill_id: string | null; at: string; rebook: boolean }[];
+}
+
+export default function Warehouse({ inbound, arrivals, groups, packCount, bookable, bookSkipped, cancelled, indo }: { inbound: Inbound[]; arrivals: Arrival[]; groups: Group[]; packCount: number; bookable: { id: number; number: string }[]; bookSkipped: { number: string; why: string }[]; cancelled: Cancelled; indo: IndoOrder[] }) {
+    const cancelCount = cancelled.orders.length + cancelled.labels.length;
     const receiveArrival = (id: number) => router.post(`/warehouse/arrivals/${id}/receive`, {}, { preserveScroll: true });
     const receiveArrivalsAll = () => router.post('/warehouse/arrivals/receive-all', {}, { preserveScroll: true });
     const { errors } = usePage().props as unknown as { errors: Record<string, string> };
-    const [tab, setTab] = useState<'terima' | 'packing'>(inbound.length === 0 && packCount > 0 ? 'packing' : 'terima');
+    const [tab, setTab] = useState<'terima' | 'indo' | 'packing' | 'batal'>(inbound.length === 0 && packCount > 0 ? 'packing' : 'terima');
     const [busy, setBusy] = useState<string | null>(null);
 
     // Kiriman dikelompokkan per jadwal bagasi (satu jadwal = satu rombongan).
@@ -119,12 +133,14 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                     value={tab}
                     options={[
                         { value: 'terima', label: `1. Dari Mesir (${inbound.length})` },
+                        { value: 'indo', label: `Supplier Indo (${indo.length})` },
                         { value: 'packing', label: `2. Siap packing (${packCount})` },
+                        { value: 'batal', label: `Dibatalkan (${cancelCount})` },
                     ]}
                     onChange={setTab}
                 />
             </div>
-            <ErrorBanner message={errors.finish || errors.line} />
+            <ErrorBanner message={errors.finish || errors.line || errors.indo} />
             <BulkBook targets={bookable} skipped={bookSkipped} />
 
             {tab === 'terima' && arrivals.length > 0 && (
@@ -201,6 +217,110 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                     </div>
                 ))}
 
+            {tab === 'indo' &&
+                (indo.length === 0 ? (
+                    <div className="card py-14 text-center">
+                        <p className="font-medium">Tidak ada kiriman supplier Indonesia yang ditunggu.</p>
+                        <p className="text-ink-3 mt-1 text-sm">Muncul di sini setelah Admin menandai pesanan sudah dipesan ke supplier.</p>
+                    </div>
+                ) : (
+                    <div className="grid gap-4">
+                        {indo.map((o) => (
+                            <section key={o.id} className="card">
+                                <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                                    <span className="bg-brand-soft text-brand grid size-9 place-items-center rounded-full">
+                                        <Truck className="size-[18px]" />
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <h2 className="font-display text-lg leading-tight font-semibold">{o.number}</h2>
+                                        <p className="text-ink-3 text-[13px]">
+                                            {o.customer} · dipesan {o.ordered}
+                                        </p>
+                                    </div>
+                                    <Btn
+                                        variant="primary"
+                                        size="sm"
+                                        disabled={busy === 'i' + o.id}
+                                        onClick={() => {
+                                            setBusy('i' + o.id);
+                                            router.post(`/warehouse/indo/${o.id}/receive`, {}, { preserveScroll: true, onFinish: () => setBusy(null) });
+                                        }}
+                                    >
+                                        <Check className="size-4" /> Barang sudah sampai
+                                    </Btn>
+                                </div>
+                                <ul className="grid gap-2">
+                                    {o.items.map((i) => (
+                                        <li key={i.product_id} className="border-line flex items-center gap-3 rounded-xl border p-2.5">
+                                            <Photo id={i.product_id} has={i.has_photo} cls="h-14 w-10" />
+                                            <div className="min-w-0 flex-1">
+                                                {i.title_ar && <span className="ar block text-left text-[16px]">{i.title_ar}</span>}
+                                                <span className="text-ink-2 text-[13.5px]">{i.title_latin}</span>
+                                                {i.supplier && <span className="text-ink-3 block text-[12px]">{i.supplier}</span>}
+                                            </div>
+                                            <span className="font-display num text-lg font-semibold">×{i.qty}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        ))}
+                    </div>
+                ))}
+
+            {tab === 'batal' && (
+                <div className="grid gap-4">
+                    {cancelCount === 0 && (
+                        <div className="card py-14 text-center">
+                            <p className="font-medium">Tidak ada pesanan atau resi yang dibatalkan.</p>
+                            <p className="text-ink-3 mt-1 text-sm">Yang batal dalam 30 hari terakhir tampil di sini.</p>
+                        </div>
+                    )}
+                    {cancelled.orders.length > 0 && (
+                        <section className="card">
+                            <h2 className="font-display mb-1 text-lg leading-tight font-semibold">Pesanan dibatalkan ({cancelled.orders.length})</h2>
+                            <p className="text-ink-3 mb-3 text-[13px]">Jangan dipacking. Kitab dari gudang otomatis kembali ke stok setelah pembatalan disetujui.</p>
+                            <ul className="grid gap-2">
+                                {cancelled.orders.map((o) => (
+                                    <li key={o.id} className="border-line rounded-xl border p-3">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <b className="num font-medium">{o.number}</b>
+                                            <span className="text-ink-2 text-sm">{o.customer}</span>
+                                            <span className={'ml-auto rounded-full px-2.5 py-0.5 text-[12px] font-medium ' + (o.final ? 'bg-bad-soft text-bad' : 'bg-warn-soft text-warn')}>{o.final ? 'Dibatalkan' : 'Diajukan batal'}</span>
+                                        </div>
+                                        <p className="text-ink-3 mt-1 text-[12.5px]">
+                                            {o.at}
+                                            {o.reason ? ` · alasan: ${o.reason}` : ''}
+                                            {o.resi ? ` · resi ${o.resi}` : ''}
+                                        </p>
+                                        {o.items.length > 0 && <p className="text-ink-2 mt-1 text-[13px]">{o.items.join(', ')}</p>}
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+                    {cancelled.labels.length > 0 && (
+                        <section className="card">
+                            <h2 className="font-display mb-1 text-lg leading-tight font-semibold">Resi dibatalkan ({cancelled.labels.length})</h2>
+                            <p className="text-ink-3 mb-3 text-[13px]">Resi kurir ini sudah tidak berlaku. Jangan ditempel di paket.</p>
+                            <ul className="grid gap-2">
+                                {cancelled.labels.map((l, k) => (
+                                    <li key={k} className="border-line rounded-xl border p-3">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <b className="num font-medium">{l.number}</b>
+                                            <span className="text-ink-2 text-sm">{l.customer}</span>
+                                            {l.rebook && <span className="bg-warn-soft text-warn ml-auto rounded-full px-2.5 py-0.5 text-[12px] font-medium">Perlu booking ulang di tab Siap packing</span>}
+                                        </div>
+                                        <p className="text-ink-3 mt-1 text-[12.5px]">
+                                            {l.courier} · resi <span className="num">{l.waybill_id ?? 'belum keluar'}</span> · {l.at}
+                                        </p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+                </div>
+            )}
+
             {tab === 'packing' &&
                 (groups.length === 0 ? (
                     <div className="card py-14 text-center">
@@ -266,6 +386,7 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                                                                     Ambil resi
                                                                 </Btn>
                                                             )}
+                                                            {!o.shipment.waybill_id && o.shipment.can_refresh && <WaybillEntry action={`/warehouse/orders/${o.id}/shipping/waybill`} reference={o.number} />}
                                                         </>
                                                     ) : o.paid ? (
                                                         <>

@@ -56,14 +56,28 @@ class CostCalculator
     /** Ongkos bagasi per gram untuk jadwal pesanan ini; null bila belum terpasang jadwal. */
     private function bagasiPerGram(int $orderId): ?float
     {
-        $sid = DB::table('baggage_loads')->where('order_id', $orderId)->value('baggage_schedule_id');
-        if (! $sid) {
+        $loads = DB::table('baggage_loads')->where('order_id', $orderId)->get(['baggage_schedule_id', 'weight_grams']);
+        if ($loads->isEmpty()) {
             return null;
         }
-        $cost = (int) DB::table('baggage_schedules')->where('id', $sid)->value('cost_idr');
-        $grams = (int) DB::table('baggage_loads')->where('baggage_schedule_id', $sid)->sum('weight_grams');
+        // Pesanan yang dipecah ke beberapa jadwal: ongkos baru diketahui setelah semua kitabnya punya jadwal.
+        $need = (int) DB::table('order_items')->where('order_id', $orderId)->sum('qty_to_buy');
+        $placed = (int) DB::table('baggage_load_items as li')->join('baggage_loads as l', 'l.id', '=', 'li.baggage_load_id')->where('l.order_id', $orderId)->sum('li.qty');
+        if ($placed < $need) {
+            return null;
+        }
 
-        return $grams > 0 ? $cost / $grams : 0.0;
+        // Rata-rata tertimbang ongkos per gram dari setiap jadwal yang dipakai.
+        $totalCost = 0.0;
+        $totalGrams = 0;
+        foreach ($loads as $l) {
+            $cost = (int) DB::table('baggage_schedules')->where('id', $l->baggage_schedule_id)->value('cost_idr');
+            $grams = (int) DB::table('baggage_loads')->where('baggage_schedule_id', $l->baggage_schedule_id)->sum('weight_grams');
+            $totalCost += $grams > 0 ? $cost / $grams * (int) $l->weight_grams : 0;
+            $totalGrams += (int) $l->weight_grams;
+        }
+
+        return $totalGrams > 0 ? $totalCost / $totalGrams : 0.0;
     }
 
     public function recomputeSchedule(int $scheduleId): void

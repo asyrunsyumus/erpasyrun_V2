@@ -90,7 +90,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('orders/{order}/shipping/rates', [ShippingController::class, 'rates'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.rates');
         Route::post('orders/{order}/shipping', [ShippingController::class, 'book'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.book');
         Route::post('orders/{order}/shipping/refresh', [ShippingController::class, 'refresh'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.refresh');
-        Route::post('orders/{order}/shipping/cancel', [ShippingController::class, 'cancel'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.cancel');
+        Route::post('orders/{order}/shipping/waybill', [ShippingController::class, 'waybill'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.waybill');
+        Route::post('orders/{order}/shipping/cancel',[ShippingController::class, 'cancel'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.cancel');
 
         Route::get('imports', [ImportController::class, 'create'])->name('imports.create');
         Route::get('imports/template/{type}', [ImportController::class, 'template'])->name('imports.template');
@@ -136,12 +137,20 @@ Route::middleware(['auth'])->group(function () {
         Route::post('warehouse/arrivals/receive-all', [WarehouseController::class, 'receiveArrivalsAll'])->name('warehouse.arrivals.all');
         Route::post('warehouse/arrivals/{arrival}/receive', [WarehouseController::class, 'receiveArrival'])->whereNumber('arrival')->name('warehouse.arrivals.receive');
         Route::post('warehouse/schedules/{schedule}/receive-all',[WarehouseController::class, 'receiveAll'])->whereNumber('schedule')->name('warehouse.receiveAll');
+        Route::post('warehouse/indo/{order}/receive', [WarehouseController::class, 'receiveIndo'])->whereNumber('order')->name('warehouse.indo.receive');
         Route::post('warehouse/items/{item}/check', [WarehouseController::class, 'check'])->whereNumber('item')->name('warehouse.check');
         Route::post('warehouse/orders/{order}/finish', [WarehouseController::class, 'finish'])->whereNumber('order')->name('warehouse.finish');
         // Booking kurir & resi oleh Gudang (ekspedisi dari order; bila belum ada, Gudang memilih dari cek ongkir).
         Route::post('warehouse/orders/{order}/book', [WarehouseController::class, 'book'])->whereNumber('order')->middleware('throttle:10,1')->name('warehouse.book');
         Route::post('warehouse/orders/{order}/rates', [ShippingController::class, 'rates'])->whereNumber('order')->middleware('throttle:20,1')->name('warehouse.rates');
         Route::post('warehouse/orders/{order}/shipping/refresh', [ShippingController::class, 'refresh'])->whereNumber('order')->middleware('throttle:20,1')->name('warehouse.shipping.refresh');
+        Route::post('warehouse/orders/{order}/shipping/waybill', [ShippingController::class, 'waybill'])->whereNumber('order')->middleware('throttle:20,1')->name('warehouse.shipping.waybill');
+    });
+
+    // ---------- Belanja Indo: Owner & Admin memesan ke supplier Indonesia ----------
+    Route::middleware(Navigation::roles('indo'))->group(function () {
+        Route::get('indo', [\App\Http\Controllers\IndoController::class, 'index'])->name('indo.index');
+        Route::post('indo/ordered', [\App\Http\Controllers\IndoController::class, 'ordered'])->middleware('throttle:30,1')->name('indo.ordered');
     });
 
     // ---------- Cetak resi massal (satu PDF 15 × 10 cm) ----------
@@ -202,7 +211,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('orders/{order}/label', [OrderController::class, 'label'])->middleware('role:owner,admin,gudang')->name('orders.label');
 
     // Modul yang belum dibangun: tetap dilindungi izin peran, menampilkan halaman "sedang disiapkan".
-    $built = ['dashboard', 'maktabahs', 'customers', 'products', 'orders', 'purchases', 'baggage', 'warehouse', 'warehouse_progress', 'stock', 'labels', 'cancellations', 'users', 'reports', 'expenses', 'audit', 'shop'];
+    $built = ['dashboard', 'maktabahs', 'customers', 'products', 'orders', 'purchases', 'baggage', 'warehouse', 'warehouse_progress', 'stock', 'labels', 'indo', 'cancellations', 'users', 'reports', 'expenses', 'audit', 'shop'];
     foreach (Navigation::modules() as $key => $module) {
         if (in_array($key, $built, true)) {
             continue;

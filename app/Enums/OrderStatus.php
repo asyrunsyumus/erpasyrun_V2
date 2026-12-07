@@ -6,6 +6,8 @@ enum OrderStatus: string
 {
     case MenungguBayar = 'menunggu_bayar';
     case BelanjaMesir = 'belanja_mesir';
+    case BelanjaIndo = 'belanja_indo';
+    case PerjalananIndo = 'perjalanan_indo';
     case MenungguBagasi = 'menunggu_bagasi';
     case DalamBagasi = 'dalam_bagasi';
     case SiapPacking = 'siap_packing';
@@ -18,6 +20,8 @@ enum OrderStatus: string
         return match ($this) {
             self::MenungguBayar => 'Menunggu bayar',
             self::BelanjaMesir => 'Belanja di Mesir',
+            self::BelanjaIndo => 'Belanja di Indo',
+            self::PerjalananIndo => 'Dalam perjalanan (Indo)',
             self::MenungguBagasi => 'Menunggu bagasi',
             self::DalamBagasi => 'Dalam perjalanan',
             self::SiapPacking => 'Siap packing',
@@ -33,6 +37,8 @@ enum OrderStatus: string
         return match ($this) {
             self::MenungguBayar => 'Menunggu pembeli membayar. Setelah uang masuk, tekan Tandai lunas — kitab yang perlu dibeli langsung masuk daftar belanja Tim Mesir.',
             self::BelanjaMesir => 'Tim Mesir sedang membelikan kitab. Tidak ada yang perlu dilakukan Admin.',
+            self::BelanjaIndo => 'Kitab dari supplier Indonesia. Admin atau Owner memesannya di menu Belanja Indo, lalu menandai sudah dipesan.',
+            self::PerjalananIndo => 'Pesanan ke supplier Indonesia sudah dipesan. Menunggu Tim Gudang mengonfirmasi barang sampai.',
             self::MenungguBagasi => 'Semua kitab sudah terbeli. Menunggu Owner membuat jadwal bagasi.',
             self::DalamBagasi => 'Kitab sedang dalam perjalanan dari Mesir. Menunggu Tim Gudang mengonfirmasi barang diterima.',
             self::SiapPacking => 'Semua kitab sudah di gudang. Menunggu Tim Gudang packing. Pastikan resi sudah diunggah.',
@@ -43,8 +49,17 @@ enum OrderStatus: string
     }
 
     /** Urutan langkah untuk indikator di halaman detail. */
-    public static function steps(): array
+    public static function steps(bool $egypt = true, bool $indo = false): array
     {
-        return [self::MenungguBayar, self::BelanjaMesir, self::MenungguBagasi, self::DalamBagasi, self::SiapPacking, self::Selesai];
+        return array_values(array_filter([
+            self::MenungguBayar,
+            $egypt ? self::BelanjaMesir : null,
+            $egypt ? self::MenungguBagasi : null,
+            $egypt ? self::DalamBagasi : null,
+            $indo ? self::BelanjaIndo : null,
+            $indo ? self::PerjalananIndo : null,
+            self::SiapPacking,
+            self::Selesai,
+        ]));
     }
 }

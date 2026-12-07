@@ -133,6 +133,7 @@ class CancellationService
                 }
             }
 
+            app(IndoService::class)->cancelForOrder($order->id);
             DB::table('cancellations')->where('id', $c->id)->update([
                 'status' => 'approved',
                 'decided_by' => $user->id,

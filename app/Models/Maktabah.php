@@ -17,6 +17,19 @@ class Maktabah extends Model
         return $this->hasMany(Product::class, 'primary_maktabah_id');
     }
 
+    /** Awalan nama untuk supplier Indonesia, mis. "(Indo) Al Wadi". Kitab dari supplier ini tidak masuk daftar belanja Mesir. */
+    public const INDO_PREFIX = '(indo)';
+
+    public static function isIndoName(?string $name): bool
+    {
+        return $name !== null && str_starts_with(mb_strtolower(trim($name)), self::INDO_PREFIX);
+    }
+
+    public function isIndo(): bool
+    {
+        return self::isIndoName($this->name);
+    }
+
     /** Alasan tidak boleh dihapus, atau null bila aman. */
     public function deletionBlocker(): ?string
     {

@@ -120,7 +120,64 @@ class WarehouseController extends Controller
             }
         }
 
+        // Kategori tersendiri: pesanan yang diajukan/disetujui batal (30 hari terakhir) dan sempat sampai ke Gudang
+        // atau sudah punya kurir, serta resi kurir yang dibatalkan.
+        $since = now()->subDays(30);
+        $cancelledOrders = DB::table('cancellations as c')->join('orders as o', 'o.id', '=', 'c.order_id')->join('customers as cu', 'cu.id', '=', 'o.customer_id')
+            ->whereIn('o.status', [OrderStatus::MenungguPembatalan->value, OrderStatus::Dibatalkan->value])
+            ->whereIn('c.status', ['pending', 'approved'])->where('c.created_at', '>=', $since)
+            ->where(fn ($q) => $q->whereIn('c.status_before', [OrderStatus::DalamBagasi->value, OrderStatus::SiapPacking->value, OrderStatus::Selesai->value])
+                ->orWhereExists(fn ($s) => $s->select(DB::raw(1))->from('shipments as sh')->whereColumn('sh.order_id', 'o.id')))
+            ->orderByDesc('c.created_at')
+            ->get(['o.id', 'o.number', 'o.status', 'cu.name as customer', 'c.reason', 'c.created_at']);
+        $cancelItems = DB::table('order_items as i')->join('products as p', 'p.id', '=', 'i.product_id')
+            ->whereIn('i.order_id', $cancelledOrders->pluck('id'))->get(['i.order_id', 'i.qty', 'p.title_latin'])->groupBy('order_id');
+        $cancelShip = Shipment::whereIn('order_id', $cancelledOrders->pluck('id'))->latest('id')->get()->unique('order_id')->keyBy('order_id');
+
+        $voidedLabels = Shipment::with('order.customer')->whereIn('status', ShippingService::CANCELED)->where('updated_at', '>=', $since)
+            ->whereHas('order', fn ($q) => $q->whereNotIn('status', [OrderStatus::MenungguPembatalan->value, OrderStatus::Dibatalkan->value]))
+            ->latest('updated_at')->get();
+
+        $cancelled = [
+            'orders' => $cancelledOrders->map(fn ($c) => [
+                'id' => $c->id,
+                'number' => $c->number,
+                'customer' => $c->customer,
+                'reason' => $c->reason,
+                'final' => $c->status === OrderStatus::Dibatalkan->value,
+                'at' => CarbonImmutable::parse($c->created_at)->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('j M Y H:i').' WIB',
+                'items' => ($cancelItems[$c->id] ?? collect())->map(fn ($i) => $i->title_latin.' ×'.$i->qty)->values(),
+                'resi' => isset($cancelShip[$c->id]) ? trim(strtoupper($cancelShip[$c->id]->courier_company).' '.($cancelShip[$c->id]->waybill_id ?? 'tanpa resi')) : null,
+            ])->values(),
+            'labels' => $voidedLabels->map(fn ($s) => [
+                'number' => $s->order->number,
+                'customer' => $s->order->customer->name,
+                'courier' => trim(strtoupper($s->courier_company).' '.$s->service_name),
+                'waybill_id' => $s->waybill_id,
+                'at' => $s->updated_at->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('j M Y H:i').' WIB',
+                'rebook' => $s->order->status === OrderStatus::SiapPacking,
+            ])->values(),
+        ];
+
+        // Kiriman dari supplier Indonesia yang sudah dipesan dan menunggu dikonfirmasi sampai.
+        $indoRows = DB::table('indo_purchases as ip')->join('orders as o', 'o.id', '=', 'ip.order_id')->join('customers as c', 'c.id', '=', 'o.customer_id')
+            ->where('ip.status', 'ordered')->whereNull('o.deleted_at')
+            ->whereNotIn('o.status', [OrderStatus::Dibatalkan->value, OrderStatus::MenungguPembatalan->value])
+            ->orderBy('ip.ordered_at')->get(['ip.order_id', 'ip.ordered_at', 'o.number', 'c.name as customer']);
+        $indoItems = DB::table('order_items as i')->join('products as p', 'p.id', '=', 'i.product_id')->leftJoin('maktabahs as m', 'm.id', '=', 'p.primary_maktabah_id')
+            ->whereIn('i.order_id', $indoRows->pluck('order_id'))->where('i.qty_indo', '>', 0)
+            ->orderBy('p.title_latin')->get(['i.order_id', 'i.qty_indo as qty', 'p.id as product_id', 'p.title_latin', 'p.title_ar', 'p.photo_path', 'm.name as supplier'])->groupBy('order_id');
+        $indo = $indoRows->map(fn ($r) => [
+            'id' => $r->order_id,
+            'number' => $r->number,
+            'customer' => $r->customer,
+            'ordered' => CarbonImmutable::parse($r->ordered_at)->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('j M Y'),
+            'items' => ($indoItems[$r->order_id] ?? collect())->map(fn ($i) => ['product_id' => $i->product_id, 'qty' => (int) $i->qty, 'title_latin' => $i->title_latin, 'title_ar' => $i->title_ar, 'has_photo' => (bool) $i->photo_path, 'supplier' => $i->supplier])->values(),
+        ])->values();
+
         return Inertia::render('warehouse/index', [
+            'indo' => $indo,
+            'cancelled' => $cancelled,
             'bookable' => $bookable,
             'bookSkipped' => $skipped,
             'inbound' => $inbound,
@@ -135,6 +192,14 @@ class WarehouseController extends Controller
         $ready = $svc->receive($line, $request->user());
 
         return back()->with('success', 'Barang dikonfirmasi diterima.'.($ready ? ' Siap dipacking: '.implode(', ', $ready).'. Silakan booking kurirnya di tab Siap packing.' : ''));
+    }
+
+    /** Konfirmasi: kitab dari supplier Indonesia untuk satu pesanan sudah sampai. */
+    public function receiveIndo(Request $request, int $order, \App\Services\IndoService $indo): RedirectResponse
+    {
+        $number = $indo->markArrived($order, $request->user());
+
+        return back()->with('success', "Kiriman supplier Indonesia untuk {$number} dikonfirmasi sampai.");
     }
 
     public function receiveArrival(Request $request, int $arrival, WarehouseService $svc): RedirectResponse
@@ -206,7 +271,7 @@ class WarehouseController extends Controller
         }
 
         $msg = 'Kurir dibooking.'
-            .($s->waybill_id ? " Nomor resi: {$s->waybill_id}; resi otomatis masuk ke order." : ' Nomor resi belum tersedia'.($shipping->notice ? " ({$shipping->notice})" : '').'; tekan "Ambil resi" beberapa saat lagi.')
+            .($s->waybill_id ? " Nomor resi: {$s->waybill_id}; resi otomatis masuk ke order." : ' Nomor resi belum tersedia'.($shipping->notice ? " ({$shipping->notice})" : '').($s->provider === 'everpro' ? '; bayar order ini di web Everpro (tombol Bayar), lalu tekan "Ambil resi".' : '; tekan "Ambil resi" beberapa saat lagi.'))
             .($s->is_test ? ' (mode uji coba)' : '');
 
         return $request->expectsJson() ? response()->json(['ok' => true, 'message' => $msg, 'waybill_id' => $s->waybill_id]) : back()->with('success', $msg);

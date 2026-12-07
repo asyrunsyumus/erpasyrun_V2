@@ -55,18 +55,26 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->owner)->put('/shop-settings/shipping/provider', ['provider' => 'everpro'])->assertSessionHasNoErrors();
     }
 
-    private function fakeApi(int $cash = 150000): void
+    /** @param list<array<string, mixed>> $awbSeq isi data untuk setiap pemanggilan endpoint AWB berurutan (yang terakhir diulang) */
+    private function fakeApi(int $cash = 150000, array $awbSeq = [['awb_number' => 'AWB-777']]): void
     {
+        $awb = Http::sequence();
+        foreach ($awbSeq as $d) {
+            $awb->push(['status' => 'success', 'data' => $d]);
+        }
+        $awb->whenEmpty(Http::response(['status' => 'success', 'data' => end($awbSeq)]));
         $rate = fn (string $code, int $price, string $name) => ['rate_code' => $code, 'signed_key' => "sk-{$code}", 'price' => $price, 'insurance_price' => 0, 'cashback' => 0, 'surcharge' => 0, 'min_duration' => 2, 'max_duration' => 3, 'is_flat_rate' => false, 'logistic_name' => $name, 'logistic_code' => strtolower($name)];
         Http::fake([
             self::HOST.'/auth/v1/token' => Http::response(['status' => 'success', 'data' => ['token' => 'tok-1', 'expires' => 86400]]),
             self::HOST.'/shipment/v2/rates' => Http::response(['status' => 'success', 'data' => ['regular' => [$rate('JNE_REG', 30000, 'JNE'), $rate('SICEPAT_REG', 18000, 'SiCepat')]]]),
             self::HOST.'/shipment/v2/orders' => Http::response(['actual_price' => 18000, 'client_order_no' => 'x']),
             self::HOST.'/shipment/v1/orders/*/generate' => Http::response(['status' => 'success', 'data' => null]),
-            self::HOST.'/shipment/v1/orders/*/awb' => Http::response(['status' => 'success', 'data' => ['awb_number' => 'AWB-777']]),
+            self::HOST.'/shipment/v1/orders/*/awb' => $awb,
             self::HOST.'/shipment/v1/orders/*/label' => Http::response(['status' => 'success', 'data' => ['url_label_pdf' => 'https://files.everpro.example/label.pdf']]),
             'files.everpro.example/label.pdf' => Http::response("%PDF-1.4\n%fake\n", 200, ['Content-Type' => 'application/pdf']),
             self::HOST.'/balance/v1/detail' => Http::response(['status' => 'success', 'data' => ['cash' => $cash]]),
+            // Rincian order & pelacakan tidak dipakai di sini: jangan sampai keluar ke jaringan sungguhan.
+            self::HOST.'/shipment/v1/orders/*' => Http::response(['status' => 'error', 'message' => 'not found'], 404),
         ]);
     }
 
@@ -231,4 +239,60 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->gudang)->postJson("/warehouse/orders/{$c->id}/book", ['mode' => 'pickup', 'pickup_date' => now('Asia/Jakarta')->toDateString(), 'pickup_time' => now('Asia/Jakarta')->subHour()->format('H:i'), 'courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])
             ->assertStatus(422)->assertJsonPath('ok', false);
         $this->actingAs($this->gudang)->postJson("/warehouse/orders/{$a->id}/book", ['mode' => 'drop'])->assertStatus(409)->assertJsonPath('ok', false);
-    }}
+    }
+
+    public function test_shipping_note_lists_each_book_with_its_quantity()
+    {
+        $this->fakeApi();
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && str_contains($r['shipping_note'], "Pesanan {$o->number}") && str_contains($r['shipping_note'], 'Arbain (2 pcs)'));
+    }
+
+    public function test_resi_is_fetched_after_manual_payment_even_with_another_field_name()
+    {
+        // Saat booking order di Everpro belum dibayar → resi belum ada; setelah dibayar manual, AWB muncul dengan nama field lain.
+        $this->fakeApi(150000, [[], ['airwaybill' => 'AWB-555']]);
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'web Everpro'));
+        $this->assertNull(Shipment::first()->waybill_id);
+
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/refresh")->assertSessionHasNoErrors();
+        $this->assertSame('AWB-555', Shipment::first()->waybill_id);
+        $this->assertTrue(DB::table('shipping_labels')->where('order_id', $o->id)->exists());
+    }
+
+    public function test_unpaid_everpro_order_explains_what_to_do_and_waybill_can_be_pasted()
+    {
+        $this->fakeApi(150000, [[]]);
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/refresh")
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'dibayar di web Everpro'));
+
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => 'x'])->assertSessionHasErrors('waybill');
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => '201919735813'])->assertSessionHasNoErrors();
+        $this->assertSame('201919735813', Shipment::first()->waybill_id);
+        $this->assertTrue(DB::table('shipping_labels')->where('order_id', $o->id)->exists());
+    }
+
+    public function test_warehouse_has_a_separate_category_for_cancelled_orders_and_labels()
+    {
+        $this->fakeApi();
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        // Everpro dibatalkan lewat dashboard-nya; di ERP resi yang sudah dibatalkan ditandai CANCELED.
+        DB::table('shipments')->where('order_id', $o->id)->update(['status' => 'CANCELED', 'updated_at' => now()]);
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->has('cancelled.labels', 1)->where('cancelled.labels.0.number', $o->number)->where('cancelled.labels.0.rebook', true)->has('cancelled.orders', 0));
+
+        $svc = app(\App\Services\CancellationService::class);
+        $svc->request($o->fresh(), 'pembeli batal', $this->admin);
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->has('cancelled.orders', 1)->where('cancelled.orders.0.final', false)->where('cancelled.orders.0.reason', 'pembeli batal'));
+        $svc->approve((int) DB::table('cancellations')->value('id'), 0, null, null, $this->owner);
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->where('cancelled.orders.0.final', true));
+    }
+}

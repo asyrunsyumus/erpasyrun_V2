@@ -36,6 +36,12 @@ class Product extends Model
         return (int) $this->{$this->priceColumn($customerType)};
     }
 
+    /** Kitab dari supplier Indonesia (maktabah utama berawalan "(Indo)"): dibelanjakan lewat jalur Indo, bukan Mesir. */
+    public function isIndoSupplied(): bool
+    {
+        return Maktabah::isIndoName($this->primaryMaktabah?->name);
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

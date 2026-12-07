@@ -37,14 +37,20 @@ class WarehouseService
                 if (! $order || $order->status !== OrderStatus::DalamBagasi) {
                     continue;
                 }
-                $pending = DB::table('order_items as i')
-                    ->join('inbound_lines as l', fn ($j) => $j->on('l.product_id', '=', 'i.product_id')->where('l.baggage_schedule_id', $line->baggage_schedule_id))
-                    ->where('i.order_id', $oid)->where('i.qty_to_buy', '>', 0)->whereNull('l.received_at')
+                // Pesanan yang dipecah ke beberapa jadwal siap packing setelah kitab di SEMUA jadwalnya diterima.
+                $pending = DB::table('baggage_load_items as li')
+                    ->join('baggage_loads as bl', 'bl.id', '=', 'li.baggage_load_id')
+                    ->join('inbound_lines as l', fn ($j) => $j->on('l.product_id', '=', 'li.product_id')->on('l.baggage_schedule_id', '=', 'bl.baggage_schedule_id'))
+                    ->where('bl.order_id', $oid)->whereNull('l.received_at')
                     ->exists();
                 if (! $pending) {
-                    $order->update(['status' => OrderStatus::SiapPacking, 'status_changed_at' => now()]);
-                    $this->orders->history($order, OrderStatus::DalamBagasi, OrderStatus::SiapPacking, $user, 'Barang diterima di gudang');
-                    $ready[] = $order->number;
+                    // Kitab Mesir sudah lengkap; bila masih ada kitab dari supplier Indonesia, tunggu itu dulu.
+                    $next = app(IndoService::class)->statusAfterEgypt($oid);
+                    $order->update(['status' => $next, 'status_changed_at' => now()]);
+                    $this->orders->history($order, OrderStatus::DalamBagasi, $next, $user, $next === OrderStatus::SiapPacking ? 'Barang diterima di gudang' : 'Kitab Mesir diterima; menunggu kitab dari supplier Indonesia');
+                    if ($next === OrderStatus::SiapPacking) {
+                        $ready[] = $order->number;
+                    }
                 }
             }
 

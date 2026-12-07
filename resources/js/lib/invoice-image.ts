@@ -90,28 +90,17 @@ export async function renderInvoiceImage({ shop, invoice: inv }: InvoiceData): P
         t(inv.issued_at, W - PAD, y + 76, `400 15px ${SANS}`, MUTED, 'right');
         y += 108;
 
-        // Pembeli & status
+        // Pembeli (nama & nomor saja) dan nomor order
         t('DITAGIHKAN KEPADA', PAD, y, `600 12px ${SANS}`, '#7f8c91');
-        t('STATUS', W - PAD, y, `600 12px ${SANS}`, '#7f8c91', 'right');
+        t('ORDER', W - PAD, y, `600 12px ${SANS}`, '#7f8c91', 'right');
         y += 24;
         t(inv.customer.name, PAD, y, `600 18px ${SANS}`, INK);
-        t(inv.paid ? `LUNAS${inv.paid_at ? ` · ${inv.paid_at}` : ''}` : 'BELUM DIBAYAR', W - PAD, y, `700 17px ${SANS}`, inv.paid ? '#2f8a5b' : '#a86e14', 'right');
-        y += 24;
-        t(`Order ${inv.order_number}`, W - PAD, y, `400 15px ${SANS}`, MUTED, 'right');
+        t(inv.order_number, W - PAD, y, `600 17px ${SANS}`, INK, 'right');
         if (inv.customer.phone) {
+            y += 24;
             t(inv.customer.phone, PAD, y, `400 16px ${SANS}`, INK);
-            y += 22;
-        }
-        const addr = [inv.customer.address, inv.customer.city].filter(Boolean).join(', ');
-        if (addr) {
-            const c = measure(`400 15px ${SANS}`);
-            for (const l of wrap(c, addr, 520)) {
-                t(l, PAD, y, `400 15px ${SANS}`, MUTED);
-                y += 21;
-            }
         }
         y += 22;
-
         // Tabel
         const colQty = W - PAD - 290;
         const colPrice = W - PAD - 150;
@@ -172,7 +161,7 @@ export async function renderInvoiceImage({ shop, invoice: inv }: InvoiceData): P
             y += 28;
             const c = measure(`400 15px ${SANS}`);
             if (shop.bank) {
-                for (const l of wrap(c, `Pembayaran ke: ${shop.bank}`, W - PAD * 2)) {
+                for (const l of wrap(c, `Pembayaran ke:\n${shop.bank}`, W - PAD * 2)) {
                     t(l, PAD, y, `400 15px ${SANS}`, MUTED);
                     y += 22;
                 }

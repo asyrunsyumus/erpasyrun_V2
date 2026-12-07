@@ -48,6 +48,7 @@ class OrderService
             }
 
             $products = Product::whereIn('id', array_keys($lines))->where('is_active', true)->lockForUpdate()->get()->keyBy('id');
+            $products->load('primaryMaktabah');
             if ($products->count() !== count($lines)) {
                 throw ValidationException::withMessages(['items' => 'Ada kitab yang tidak ditemukan atau sudah nonaktif.']);
             }
@@ -110,6 +111,7 @@ class OrderService
             // Alokasi per baris (P2): ambil dari stok sebanyak yang ada, sisanya dibeli di Mesir.
             $fromStock = 0;
             $toBuy = 0;
+            $toIndo = 0;
             foreach ($prepared as ['p' => $p, 'qty' => $qty, 'price' => $price]) {
                 $available = (int) DB::table('product_stock')->where('product_id', $p->id)->lockForUpdate()->value('qty');
                 $take = max(0, min($qty, $available));
@@ -120,7 +122,9 @@ class OrderService
                     'unit_price' => $price,
                     'line_total' => $price * $qty,
                     'qty_from_stock' => $take,
-                    'qty_to_buy' => $qty - $take,
+                    // Kitab supplier Indonesia dibelanjakan lewat jalur Indo, tidak masuk daftar belanja Mesir.
+                    'qty_to_buy' => $p->isIndoSupplied() ? 0 : $qty - $take,
+                    'qty_indo' => $p->isIndoSupplied() ? $qty - $take : 0,
                 ]);
 
                 if ($take > 0) {
@@ -128,7 +132,11 @@ class OrderService
                     $this->stock->move($p->id, -$take, 'order_pick', $user->id, $avg, 'order_item', $item->id, "Order {$order->number}");
                 }
                 $fromStock += $take;
-                $toBuy += $qty - $take;
+                if ($p->isIndoSupplied()) {
+                    $toIndo += $qty - $take;
+                } else {
+                    $toBuy += $qty - $take;
+                }
             }
 
             if (! $isShopee) {
@@ -142,9 +150,10 @@ class OrderService
             $status = $payment === 'unpaid' ? OrderStatus::MenungguBayar : $this->statusAfterPayment($order);
             if ($payment !== 'unpaid') {
                 $this->openNeeds($order);
+                $this->openIndo($order);
             }
 
-            $note = "Order dibuat — {$fromStock} kitab dari gudang".($toBuy ? ", {$toBuy} masuk daftar belanja Mesir" : '');
+            $note = "Order dibuat — {$fromStock} kitab dari gudang".($toBuy ? ", {$toBuy} masuk daftar belanja Mesir" : '').($toIndo ? ", {$toIndo} dipesan ke supplier Indonesia" : '');
             $order->status = $status;
             $order->save();
             $this->history($order, null, $status, $user, $note);
@@ -182,6 +191,7 @@ class OrderService
             if ($wasUnpaid) {
                 // Baru sekarang kitab yang kurang masuk daftar belanja Tim Mesir.
                 $this->openNeeds($order);
+                $this->openIndo($order);
                 $from = $order->status;
                 $order->status = $this->statusAfterPayment($order);
                 $order->status_changed_at = now();
@@ -210,7 +220,19 @@ class OrderService
     /** Pesanan yang semua kitabnya dari gudang langsung siap packing (jalan pintas di PRD). */
     private function statusAfterPayment(Order $order): OrderStatus
     {
-        return $order->items()->sum('qty_to_buy') > 0 ? OrderStatus::BelanjaMesir : OrderStatus::SiapPacking;
+        if ($order->items()->sum('qty_to_buy') > 0) {
+            return OrderStatus::BelanjaMesir;
+        }
+
+        return $order->items()->sum('qty_indo') > 0 ? OrderStatus::BelanjaIndo : OrderStatus::SiapPacking;
+    }
+
+    /** Kitab dari supplier Indonesia: pesanan masuk daftar "Belanja Indo" (Admin/Owner) begitu lunas. */
+    private function openIndo(Order $order): void
+    {
+        if ($order->items()->sum('qty_indo') > 0) {
+            DB::table('indo_purchases')->insertOrIgnore(['order_id' => $order->id, 'status' => 'to_order', 'created_at' => now(), 'updated_at' => now()]);
+        }
     }
 
     private function openNeeds(Order $order): void

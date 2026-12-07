@@ -74,7 +74,7 @@ class OrderController extends Controller
 
         return response()->json(Customer::query()
             ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('name', 'like', "%{$q}%")->orWhere('phone', 'like', "%{$q}%")->orWhere('code', $q)))
-            ->orderBy('name')->limit(12)
+            ->orderBy('name')->limit(1000)
             ->get(['id', 'code', 'name', 'type', 'city', 'phone']));
     }
 
@@ -88,8 +88,10 @@ class OrderController extends Controller
             ->where('is_active', true)
             ->with('stock')
             ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('title_latin', 'like', "%{$q}%")->orWhere('title_ar', 'like', "%{$q}%")->orWhere('sku', $q)))
-            ->orderBy('title_latin')->limit(12)
+            ->orderBy('title_latin')->limit(1000)
             ->get()
+            // Urut abjad menurut judul, tanpa kode awal dalam kurung seperti (HC) atau (MDB ST).
+            ->sortBy(fn (Product $p) => mb_strtolower(trim((string) preg_replace('/^\s*\([^)]*\)\s*/u', '', $p->title_latin))), SORT_NATURAL)->values()
             ->map(fn (Product $p) => [
                 'id' => $p->id,
                 'sku' => $p->sku,
@@ -181,11 +183,14 @@ class OrderController extends Controller
 
         $steps = [];
         $current = $order->status;
-        $order_ = array_map(fn ($s) => $s->value, OrderStatus::steps());
+        $hasIndo = $order->items->sum('qty_indo') > 0;
+        $indoOnly = $hasIndo && $order->items->sum('qty_to_buy') === 0;
+        $stepList = OrderStatus::steps(! $indoOnly, $hasIndo);
+        $order_ = array_map(fn ($s) => $s->value, $stepList);
         $pos = array_search($current->value, $order_, true);
-        foreach (OrderStatus::steps() as $i => $s) {
+        foreach ($stepList as $i => $s) {
             // Jalan pintas: pesanan dari gudang semua tidak melewati tahap Mesir & bagasi.
-            $skipped = $pos !== false && $i < $pos && $order->items->sum('qty_to_buy') === 0 && in_array($s, [OrderStatus::BelanjaMesir, OrderStatus::MenungguBagasi, OrderStatus::DalamBagasi], true);
+            $skipped = $pos !== false && $i < $pos && $order->items->sum('qty_to_buy') === 0 && ! $indoOnly && in_array($s, [OrderStatus::BelanjaMesir, OrderStatus::MenungguBagasi, OrderStatus::DalamBagasi], true);
             $steps[] = ['key' => $s->value, 'label' => $s->label(), 'state' => $pos === false ? 'todo' : ($i < $pos ? ($skipped ? 'skipped' : 'done') : ($i === $pos ? 'now' : 'todo'))];
         }
 
