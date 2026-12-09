@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Enums\OrderStatus;
+use App\Support\Audit;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -25,7 +27,7 @@ class LabelController extends Controller
             ->when($scope === 'hari', fn ($q) => $q->where('l.updated_at', '>=', now()->startOfDay()))
             ->when($scope === 'minggu', fn ($q) => $q->where('l.updated_at', '>=', now()->subDays(7)->startOfDay()))
             ->orderByDesc('l.updated_at')->limit(300)
-            ->get(['o.id', 'o.number', 'c.name as customer', 'o.status', 'l.file_path', 'l.updated_at', 's.courier_company', 's.waybill_id']);
+            ->get(['o.id', 'o.number', 'c.name as customer', 'o.status', 'l.file_path', 'l.updated_at', 'l.downloaded_at', 's.courier_company', 's.waybill_id']);
 
         return Inertia::render('labels/index', [
             'scope' => $scope,
@@ -38,7 +40,18 @@ class LabelController extends Controller
                 'waybill_id' => $r->waybill_id,
                 'is_pdf' => str_ends_with(strtolower($r->file_path), '.pdf'),
                 'at' => \Carbon\Carbon::parse($r->updated_at)->locale('id')->translatedFormat('j M, H.i'),
+                'downloaded' => $r->downloaded_at ? \Carbon\Carbon::parse($r->downloaded_at, config('app.timezone'))->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('j M, H.i') : null,
             ])->values(),
         ]);
+    }
+
+    /** Tandai resi yang sudah diunduh/dicetak (agar tidak dicetak dua kali). */
+    public function downloaded(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['order_ids' => ['required', 'array', 'min:1', 'max:300'], 'order_ids.*' => ['integer']]);
+        DB::table('shipping_labels')->whereIn('order_id', $data['order_ids'])->update(['downloaded_at' => now(), 'downloaded_by' => $request->user()->id]);
+        Audit::log('label.downloaded', null, null, ['orders' => count($data['order_ids'])]);
+
+        return back();
     }
 }

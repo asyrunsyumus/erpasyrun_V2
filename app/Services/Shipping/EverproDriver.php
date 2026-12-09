@@ -27,6 +27,9 @@ class EverproDriver implements ShippingDriver
     /** Kategori hasil cek ongkir yang dipakai. Instan dan same-day butuh koordinat, belum didukung. */
     private const CATEGORIES = ['regular', 'express', 'cargo'];
 
+    /** Batas huruf nama produk di resi; lebih dari ini ditulis "Buku". */
+    private const DESC_MAX = 100;
+
     /** Penjelasan dari Everpro bila nomor resi belum bisa diambil (mis. order belum dibayar), untuk ditampilkan ke pengguna. */
     public ?string $notice = null;
 
@@ -52,9 +55,13 @@ class EverproDriver implements ShippingDriver
         return $this->api->isTest();
     }
 
+    /**
+     * Pembatalan lewat API Everpro mengembalikan HTTP 500 dan, menurut Owner, pembatalan memang hanya dilakukan
+     * di web Everpro. ERP hanya mencatat pengiriman itu sebagai dibatalkan setelah Owner/Admin membatalkannya di sana.
+     */
     public function supportsCancel(): bool
     {
-        return true;
+        return false;
     }
 
     // ---------------------------------------------------------------- bantu
@@ -93,10 +100,13 @@ class EverproDriver implements ShippingDriver
         foreach ($ctx['items'] as $i) {
             $grams += (int) $i['weight_grams'] * (int) $i['quantity'];
             $value += (int) $i['value'] * (int) $i['quantity'];
-            $names[] = $i['name'];
+            $names[] = $i['name'].' ('.(int) $i['quantity'].' pcs)';
         }
 
-        return ['grams' => $grams, 'value' => $value, 'desc' => self::safeText(implode(', ', $names), 100, 'Kitab')];
+        // "Nama produk" di resi: nama kitab dan jumlahnya saja. Bila melebihi batas huruf, cukup "Buku".
+        $full = self::safeText(implode(', ', $names), 1000, 'Buku');
+
+        return ['grams' => $grams, 'value' => $value, 'desc' => mb_strlen($full) <= self::DESC_MAX ? $full : 'Buku'];
     }
 
     /**
@@ -331,7 +341,9 @@ class EverproDriver implements ShippingDriver
         // Akun prabayar: pastikan saldo cukup supaya kegagalan bayar tidak membuat order menggantung.
         $this->assertBalance($price);
         $created = $this->api->createOrder($body);
-        $everproNo = self::pick((array) ($created['data'] ?? []), ['order_no', 'order_number', 'order_id', 'id', 'order.order_no']);
+        $everproNo = self::orderNoFrom($created, $ref);
+        // Bentuk respons Everpro belum terverifikasi penuh; catat strukturnya (tanpa data pribadi) untuk penyesuaian bila perlu.
+        \Illuminate\Support\Facades\Log::info('everpro.order_created', ['reference' => $ref, 'order_no' => $everproNo, 'fields' => self::shape($created)]);
 
         // Order sudah terbentuk di Everpro. Nomor resi diminta setelahnya; bila belum siap, menyusul
         // lewat callback atau tombol "Ambil resi" (pengiriman tetap kita simpan supaya tidak hilang).
@@ -378,6 +390,62 @@ class EverproDriver implements ShippingDriver
         $this->api->cancel(self::ref($shipment), $reason);
     }
 
+    /**
+     * Nomor order milik Everpro (mis. TRD2026120814129), dipakai untuk mencari resi setelah order dibayar.
+     * Dicari lewat nama field yang umum; bila tidak ada, dicari nilai mana pun yang berbentuk nomor order Everpro.
+     */
+    private static function orderNoFrom(array $response, string $ref): string
+    {
+        $data = (array) ($response['data'] ?? $response);
+        $no = self::pick($data, ['order_no', 'order_number', 'order_id', 'order.order_no', 'order.order_number']);
+        if ($no !== '' && $no !== $ref) {
+            return mb_substr($no, 0, 100);
+        }
+        $found = '';
+        array_walk_recursive($response, function ($v) use (&$found, $ref) {
+            if ($found === '' && is_string($v) && $v !== $ref && preg_match('/^[A-Z]{2,5}\d{8,}$/', $v)) {
+                $found = $v;
+            }
+        });
+
+        return mb_substr($found, 0, 100);
+    }
+
+    /** Peta nama field respons (tanpa nilai yang berisi nama, telepon, atau alamat). @return list<string> */
+    private static function shape(array $data, string $prefix = ''): array
+    {
+        $out = [];
+        foreach ($data as $k => $v) {
+            $path = $prefix === '' ? (string) $k : $prefix.'.'.$k;
+            if (is_array($v)) {
+                $out = array_merge($out, self::shape($v, $path));
+            } elseif (preg_match('/name|phone|address|email|postal|note|desc/i', (string) $k)) {
+                $out[] = $path;
+            } else {
+                $out[] = $path.'='.mb_substr((string) (is_bool($v) ? ($v ? 'true' : 'false') : $v), 0, 40);
+            }
+        }
+
+        return array_slice($out, 0, 60);
+    }
+
+    /**
+     * Cek nomor resi yang ditempel manual: Everpro harus mengenalinya (punya resi PDF). Mencegah resi asal-asalan tersimpan.
+     *
+     * @return bool true bila Everpro mengenali nomor itu, false bila tidak ditemukan
+     */
+    public function verifyWaybill(string $awb): bool
+    {
+        try {
+            return $this->api->labelUrl($awb) !== null;
+        } catch (BiteshipException $e) {
+            if (str_contains($e->getMessage(), 'HTTP 404') || stripos($e->getMessage(), 'not found') !== false || str_contains($e->getMessage(), 'HTTP 400') || str_contains($e->getMessage(), 'HTTP 422')) {
+                return false;
+            }
+            throw $e; // masalah sambungan atau kunci: bukan berarti nomornya salah
+        }
+    }
+
     /** Nomor resi dari respons Everpro; namanya dibaca dengan beberapa kemungkinan karena respons belum terverifikasi penuh. */
     private static function awbFrom(array $d): ?string
     {
@@ -401,7 +469,20 @@ class EverproDriver implements ShippingDriver
         $out = [];
         if (! $shipment->waybill_id) {
             // Referensi kita (client_order_no) dulu, lalu nomor order milik Everpro (TRD...) bila ada.
-            $ids = array_values(array_unique(array_filter([self::ref($shipment), (string) $shipment->biteship_order_id])));
+            $ref = self::ref($shipment);
+            $theirs = (string) $shipment->biteship_order_id;
+            if ($theirs === '') {
+                // Nomor order Everpro belum tercatat (booking lama): cari dari rincian order.
+                try {
+                    $theirs = self::orderNoFrom($this->api->detail($ref), $ref);
+                } catch (BiteshipException) {
+                    // rincian tidak tersedia; lanjut dengan referensi kita saja
+                }
+                if ($theirs !== '') {
+                    $out['biteship_order_id'] = $theirs;
+                }
+            }
+            $ids = array_values(array_unique(array_filter([$ref, $theirs])));
             $why = null;
             foreach ($ids as $id) {
                 try {

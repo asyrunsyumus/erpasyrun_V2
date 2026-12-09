@@ -9,6 +9,11 @@ class ShippingLabel extends Model
 {
     protected $guarded = ['id'];
 
+    protected function casts(): array
+    {
+        return ['downloaded_at' => 'datetime'];
+    }
+
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');

@@ -79,10 +79,24 @@ class ShippingController extends Controller
         try {
             $s = $shipping->setWaybill($order, trim($data['waybill']), $request->user());
         } catch (BiteshipException $e) {
-            return back()->withErrors(['shipping' => $e->getMessage()]);
+            return back()->withErrors(['waybill' => $e->getMessage()]);
         }
 
         return back()->with('success', 'Nomor resi disimpan: '.$s->waybill_id.'.'.(DB::table('shipping_labels')->where('order_id', $order->id)->exists() ? ' Resi PDF sudah masuk ke order.' : ' Resi PDF belum bisa diambil; tekan "Perbarui status" nanti atau unggah manual.'));
+    }
+
+    /** Everpro dibatalkan di webnya; di sini hanya dicatat supaya order bisa dibooking ulang. */
+    public function markCancelled(Request $request, Order $order, ShippingService $shipping): RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:200']], ['reason.required' => 'Tulis alasan pembatalan pengiriman.']);
+
+        try {
+            $shipping->markCancelledExternally($order, $data['reason'], $request->user());
+        } catch (BiteshipException $e) {
+            return back()->withErrors(['shipping' => $e->getMessage()]);
+        }
+
+        return back()->with('success', 'Pengiriman ditandai dibatalkan. Tim Gudang bisa membooking kurir lagi.');
     }
 
     public function cancel(Request $request, Order $order, ShippingService $shipping): RedirectResponse

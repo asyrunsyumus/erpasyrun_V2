@@ -14,11 +14,14 @@ interface Label {
     waybill_id: string | null;
     is_pdf: boolean;
     at: string;
+    downloaded: string | null;
 }
 type Scope = 'siap' | 'hari' | 'minggu';
 
 export default function Labels({ labels, scope }: { labels: Label[]; scope: Scope }) {
-    const [sel, setSel] = useState<Set<number>>(() => new Set(labels.map((l) => l.id)));
+    // Resi yang sudah pernah diunduh tidak ikut terpilih otomatis, supaya tidak tercetak dobel.
+    const fresh = () => new Set(labels.filter((l) => !l.downloaded).map((l) => l.id));
+    const [sel, setSel] = useState<Set<number>>(fresh);
     const [progress, setProgress] = useState<string | null>(null);
     const [err, setErr] = useState('');
 
@@ -44,6 +47,10 @@ export default function Labels({ labels, scope }: { labels: Label[]; scope: Scop
             setProgress('Menyusun PDF…');
             const pdf = await buildLabelsPdf(jpgs);
             downloadBlob(pdf, `resi-${new Date().toISOString().slice(0, 10)}-${chosen.length}.pdf`);
+            // Tandai sudah diunduh, lalu lepas dari pilihan.
+            const ids = chosen.map((l) => l.id);
+            setSel(new Set());
+            router.post('/labels/downloaded', { order_ids: ids }, { preserveScroll: true, preserveState: true });
         } catch {
             setErr('Ada resi yang gagal disiapkan. Coba lagi, atau buka resi satu per satu dari halaman order.');
         } finally {
@@ -54,7 +61,7 @@ export default function Labels({ labels, scope }: { labels: Label[]; scope: Scop
     return (
         <ErpLayout>
             <Head title="Cetak Resi" />
-            <PageHeader title="Cetak Resi" subtitle="Pilih resi lalu unduh sekaligus sebagai satu PDF. Setiap resi satu halaman berukuran 15 × 10 cm." />
+            <PageHeader title="Cetak Resi" subtitle="Pilih resi lalu unduh sekaligus sebagai satu PDF. Setiap resi satu halaman berdiri (portrait), lebar 10 cm × tinggi 15 cm. Resi yang sudah pernah diunduh diberi tanda." />
 
             <div className="mb-4 overflow-x-auto">
                 <Segmented
@@ -81,6 +88,11 @@ export default function Labels({ labels, scope }: { labels: Label[]; scope: Scop
                             <input type="checkbox" className="accent-[var(--brand)] size-4" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(labels.map((l) => l.id)))} />
                             Pilih semua ({labels.length})
                         </label>
+                        {labels.some((l) => l.downloaded) && (
+                            <button type="button" className="text-brand text-[13px] font-medium" onClick={() => setSel(fresh())}>
+                                Pilih yang belum diunduh
+                            </button>
+                        )}
                         <Btn variant="primary" className="ml-auto" onClick={download} disabled={chosen.length === 0 || progress !== null}>
                             <Download className="size-4" /> {progress ?? `Unduh PDF (${chosen.length} resi)`}
                         </Btn>
@@ -99,6 +111,11 @@ export default function Labels({ labels, scope }: { labels: Label[]; scope: Scop
                                             {l.waybill_id && <span className="num"> · {l.waybill_id}</span>}
                                         </span>
                                     </span>
+                                    {l.downloaded && (
+                                        <span className="bg-warn-soft text-warn shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium" title={`Diunduh ${l.downloaded}`}>
+                                            Sudah diunduh
+                                        </span>
+                                    )}
                                     <span className="text-ink-3 text-right text-[12.5px]">
                                         {l.status}
                                         <span className="block">{l.at}</span>

@@ -92,6 +92,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('orders/{order}/shipping/refresh', [ShippingController::class, 'refresh'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.refresh');
         Route::post('orders/{order}/shipping/waybill', [ShippingController::class, 'waybill'])->whereNumber('order')->middleware('throttle:20,1')->name('orders.shipping.waybill');
         Route::post('orders/{order}/shipping/cancel',[ShippingController::class, 'cancel'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.cancel');
+        Route::post('orders/{order}/shipping/cancelled', [ShippingController::class, 'markCancelled'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.shipping.cancelled');
 
         Route::get('imports', [ImportController::class, 'create'])->name('imports.create');
         Route::get('imports/template/{type}', [ImportController::class, 'template'])->name('imports.template');
@@ -133,6 +134,7 @@ Route::middleware(['auth'])->group(function () {
     // ---------- Gudang & Packing: HANYA Tim Gudang (Owner pun tidak, sesuai PRD) ----------
     Route::middleware('role:gudang')->group(function () {
         Route::get('warehouse', [WarehouseController::class, 'index'])->name('warehouse.index');
+        Route::get('warehouse/inbound/print', [WarehouseController::class, 'inboundPrint'])->name('warehouse.inbound.print');
         Route::post('warehouse/inbound/{line}/receive', [WarehouseController::class, 'receive'])->whereNumber('line')->name('warehouse.receive');
         Route::post('warehouse/arrivals/receive-all', [WarehouseController::class, 'receiveArrivalsAll'])->name('warehouse.arrivals.all');
         Route::post('warehouse/arrivals/{arrival}/receive', [WarehouseController::class, 'receiveArrival'])->whereNumber('arrival')->name('warehouse.arrivals.receive');
@@ -155,6 +157,7 @@ Route::middleware(['auth'])->group(function () {
 
     // ---------- Cetak resi massal (satu PDF 15 × 10 cm) ----------
     Route::get('labels', [LabelController::class, 'index'])->middleware(Navigation::roles('labels'))->name('labels.index');
+    Route::post('labels/downloaded', [LabelController::class, 'downloaded'])->middleware([Navigation::roles('labels'), 'throttle:60,1'])->name('labels.downloaded');
 
     // ---------- Stok Ready: lihat (Owner, Admin, Gudang); lapor selisih (Gudang, Owner); putuskan (Owner) ----------
     Route::middleware(Navigation::roles('stock'))->group(function () {

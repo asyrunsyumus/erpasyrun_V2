@@ -39,7 +39,7 @@ interface ShipInfo {
 interface Group {
     customer: string;
     city: string | null;
-    orders: { id: number; number: string; channel: string; has_label: boolean; paid: boolean; courier: string | null; has_courier: boolean; shipment: ShipInfo | null; items: PackItem[] }[];
+    orders: { id: number; number: string; channel: string; has_label: boolean; label_downloaded: string | null; paid: boolean; courier: string | null; has_courier: boolean; shipment: ShipInfo | null; items: PackItem[] }[];
 }
 
 function Photo({ id, has, cls }: { id: number; has: boolean; cls: string }) {
@@ -182,6 +182,12 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                     </div>
                 ) : (
                     <div className="grid gap-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-ink-3 min-w-0 flex-1 text-[13px]">Daftar urut per jadwal bagasi, tanpa nama pemesan dan maktabah.</p>
+                            <a href="/warehouse/inbound/print" target="_blank" rel="noopener" className="border-line hover:border-ink-3 inline-flex h-10 items-center gap-2 rounded-[10px] border px-4 text-sm font-medium">
+                                <Printer className="size-4" /> Unduh PDF daftar
+                            </a>
+                        </div>
                         {bySchedule.map(([sid, s]) => {
                             return (
                                 <section key={sid} className="card">
@@ -198,14 +204,14 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                                         </Btn>
                                     </div>
                                     <ul className="grid gap-2">
-                                        {s.lines.map((l) => (
+                                        {s.lines.map((l, k) => (
                                             <li key={l.id} className="border-line flex items-center gap-3 rounded-xl border p-2.5">
+                                                <span className="text-ink-3 num w-6 shrink-0 text-right text-[13px]">{k + 1}.</span>
                                                 <Box label={`Terima ${l.title_latin}`} busy={busy === 'l' + l.id || busy === 's' + sid} onClick={() => receive(l.id)} checked={false} />
                                                 <Photo id={l.product_id} has={l.has_photo} cls="h-14 w-10" />
                                                 <div className="min-w-0 flex-1">
                                                     {l.title_ar && <span className="ar block text-left text-[16px]">{l.title_ar}</span>}
                                                     <span className="text-ink-2 text-[13.5px]">{l.title_latin}</span>
-                                                    {l.maktabah && <span className="text-ink-3 block text-[12px]">{l.maktabah}</span>}
                                                 </div>
                                                 <span className="font-display num text-lg font-semibold">×{l.qty}</span>
                                             </li>
@@ -386,7 +392,7 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                                                                     Ambil resi
                                                                 </Btn>
                                                             )}
-                                                            {!o.shipment.waybill_id && o.shipment.can_refresh && <WaybillEntry action={`/warehouse/orders/${o.id}/shipping/waybill`} reference={o.number} />}
+                                                            {o.shipment.can_refresh && <WaybillEntry action={`/warehouse/orders/${o.id}/shipping/waybill`} reference={o.number} current={o.shipment.waybill_id} />}
                                                         </>
                                                     ) : o.paid ? (
                                                         <>
@@ -407,9 +413,22 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                                                 </div>
                                                 <div className="mt-3 flex flex-wrap gap-2">
                                                     {o.has_label ? (
-                                                        <a href={`/orders/${o.id}/label`} target="_blank" rel="noopener" className="border-line hover:border-ink-3 inline-flex h-11 items-center gap-2 rounded-[10px] border px-4 font-medium">
-                                                            <Printer className="size-[18px]" /> Lihat / cetak resi
-                                                        </a>
+                                                        <>
+                                                            <a
+                                                                href={`/orders/${o.id}/label`}
+                                                                target="_blank"
+                                                                rel="noopener"
+                                                                onClick={() => router.post('/labels/downloaded', { order_ids: [o.id] }, { preserveScroll: true, preserveState: true })}
+                                                                className="border-line hover:border-ink-3 inline-flex h-11 items-center gap-2 rounded-[10px] border px-4 font-medium"
+                                                            >
+                                                                <Printer className="size-[18px]" /> Lihat / cetak resi
+                                                            </a>
+                                                            {o.label_downloaded && (
+                                                                <span className="bg-warn-soft text-warn inline-flex h-11 items-center rounded-[10px] px-3 text-[13px] font-medium" title="Jangan dicetak dua kali">
+                                                                    Sudah diunduh · {o.label_downloaded}
+                                                                </span>
+                                                            )}
+                                                        </>
                                                     ) : (
                                                         <span className="bg-warn-soft text-warn inline-flex h-11 items-center rounded-[10px] px-4 text-sm font-medium">Resi belum ada — booking kurir dulu</span>
                                                     )}

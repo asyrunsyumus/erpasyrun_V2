@@ -1,6 +1,6 @@
 /**
  * Resi pengiriman: PDF dari kurir → gambar JPG (pdf.js dimuat hanya saat dibutuhkan), dan gabungan banyak resi
- * → satu PDF berhalaman 15 × 10 cm (ditulis langsung, tanpa pustaka tambahan).
+ * → satu PDF berhalaman berdiri 10 × 15 cm (lebar × tinggi; ditulis langsung, tanpa pustaka tambahan).
  */
 
 const cache = new Map<number, Promise<Blob>>();
@@ -94,19 +94,19 @@ export async function shareLabel(blob: Blob, name: string, text: string): Promis
     return false;
 }
 
-// ------------------------------------------------------------------ PDF gabungan 15 × 10 cm
+// ------------------------------------------------------------------ PDF gabungan 10 × 15 cm (berdiri)
 
-const PAGE_W = 425.197; // 15 cm dalam poin
-const PAGE_H = 283.465; // 10 cm
-const PX_W = 1500;
-const PX_H = 1000;
+const PAGE_W = 283.465; // lebar 10 cm dalam poin
+const PAGE_H = 425.197; // tinggi 15 cm
+const PX_W = 1000;
+const PX_H = 1500;
 
-/** Satu resi → JPG 3:2 (landscape); resi tegak diputar agar memenuhi halaman. */
+/** Satu resi → JPG 2:3 (portrait, berdiri); resi yang mendatar diputar agar tetap tegak. */
 async function fitToPage(jpeg: Blob): Promise<Uint8Array> {
     const bmp = await createImageBitmap(jpeg);
-    const portrait = bmp.height > bmp.width;
-    const w = portrait ? bmp.height : bmp.width;
-    const h = portrait ? bmp.width : bmp.height;
+    const landscape = bmp.width > bmp.height;
+    const w = landscape ? bmp.height : bmp.width;
+    const h = landscape ? bmp.width : bmp.height;
     const k = Math.min(PX_W / w, PX_H / h);
     const c = document.createElement('canvas');
     c.width = PX_W;
@@ -115,12 +115,12 @@ async function fitToPage(jpeg: Blob): Promise<Uint8Array> {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, PX_W, PX_H);
     ctx.translate(PX_W / 2, PX_H / 2);
-    if (portrait) ctx.rotate(-Math.PI / 2);
+    if (landscape) ctx.rotate(Math.PI / 2);
     ctx.drawImage(bmp, (-bmp.width * k) / 2, (-bmp.height * k) / 2, bmp.width * k, bmp.height * k);
     return new Uint8Array(await (await canvasToJpeg(c, 0.85)).arrayBuffer());
 }
 
-/** Gabungkan gambar resi menjadi satu PDF; setiap resi satu halaman 15 × 10 cm. */
+/** Gabungkan gambar resi menjadi satu PDF; setiap resi satu halaman berdiri (portrait), lebar 10 cm × tinggi 15 cm. */
 export async function buildLabelsPdf(jpegs: Blob[]): Promise<Blob> {
     const enc = new TextEncoder();
     const parts: Uint8Array[] = [];

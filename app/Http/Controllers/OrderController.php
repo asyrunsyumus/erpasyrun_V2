@@ -217,6 +217,8 @@ class OrderController extends Controller
                 'is_test' => $shipment->is_test,
                 'active' => $active,
                 'can_cancel' => $active && $driver->supportsCancel(),
+                // Everpro dibatalkan di webnya; ERP hanya mencatat setelahnya.
+                'can_mark_cancelled' => $active && ! $driver->supportsCancel() && ! in_array($current, [OrderStatus::Selesai], true),
                 'can_refresh' => $active && $driver->key() === 'everpro' && ! in_array($current, [OrderStatus::Selesai], true),
                 'type' => $shipment->shipment_type,
                 'pickup_at' => $shipment->pickup_label,
@@ -246,7 +248,7 @@ class OrderController extends Controller
                 'customer' => $order->customer->only('id', 'code', 'name', 'type', 'phone', 'address', 'city'),
                 'invoice' => $order->invoice?->only('number'),
                 'courier' => $order->courier_label,
-                'label' => $order->label ? ['name' => $order->label->original_name, 'is_pdf' => str_ends_with(strtolower($order->label->file_path), '.pdf'), 'by' => $order->label->uploader?->name, 'at' => $order->label->created_at->locale('id')->translatedFormat('j M Y')] : null,
+                'label' => $order->label ? ['name' => $order->label->original_name, 'is_pdf' => str_ends_with(strtolower($order->label->file_path), '.pdf'), 'by' => $order->label->uploader?->name, 'at' => $order->label->created_at->locale('id')->translatedFormat('j M Y'), 'downloaded' => $order->label->downloaded_at?->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('j M, H.i')] : null,
                 'items' => $order->items->map(fn ($i) => [
                     'id' => $i->id,
                     'title_latin' => $i->product->title_latin,

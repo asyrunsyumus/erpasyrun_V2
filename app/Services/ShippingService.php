@@ -25,6 +25,9 @@ class ShippingService
 {
     public const DEFAULT_COURIERS = BiteshipDriver::DEFAULT_COURIERS;
 
+    /** Catatan untuk kurir di setiap resi. */
+    public const COURIER_NOTE = 'Mohon Tidak Dibanting';
+
     /** Status "dibatalkan" dari berbagai penyedia; pengiriman seperti ini tidak lagi dianggap aktif. */
     public const CANCELED = ['CANCELED', 'CANCELLED', 'canceled', 'cancelled'];
 
@@ -107,9 +110,7 @@ class ShippingService
     {
         $order->loadMissing('customer', 'items.product');
         $items = [];
-        $parts = [];
         foreach ($order->items as $i) {
-            $parts[] = $i->product->title_latin.' ('.(int) $i->qty.' pcs)';
             $weight = (int) $i->product->weight_grams;
             if ($weight < 1) {
                 throw new BiteshipException("Berat kitab \"{$i->product->title_latin}\" belum diisi. Lengkapi dulu di menu Produk.");
@@ -117,7 +118,8 @@ class ShippingService
             $items[] = ['name' => $i->product->title_latin, 'value' => (int) $i->unit_price, 'quantity' => (int) $i->qty, 'weight_grams' => $weight];
         }
 
-        return ['reference' => $order->number, 'note' => "Pesanan {$order->number} - ".implode(', ', $parts), 'destination' => $this->destination($order->customer), 'items' => $items];
+        // Nama produk di resi dibuat driver dari daftar kitab + jumlahnya; catatan untuk kurir selalu sama.
+        return ['reference' => $order->number, 'note' => self::COURIER_NOTE, 'destination' => $this->destination($order->customer), 'items' => $items];
     }
 
     // ---------------------------------------------------------------- cek ongkir
@@ -252,7 +254,8 @@ class ShippingService
         $path = 'shipping-labels/'.Str::uuid().'.pdf';
         Storage::disk('local')->put($path, $pdf);
         $existing = DB::table('shipping_labels')->where('order_id', $shipment->order_id)->first();
-        $row = ['file_path' => $path, 'original_name' => 'resi-'.$shipment->waybill_id.'.pdf', 'uploaded_by' => $by?->id ?? $shipment->created_by, 'updated_at' => now()];
+        // Resi baru belum pernah diunduh (penanda "sudah diunduh" ikut dihapus).
+        $row = ['file_path' => $path, 'original_name' => 'resi-'.$shipment->waybill_id.'.pdf', 'uploaded_by' => $by?->id ?? $shipment->created_by, 'updated_at' => now(), 'downloaded_at' => null, 'downloaded_by' => null];
         if ($existing) {
             Storage::disk('local')->delete($existing->file_path);
             DB::table('shipping_labels')->where('id', $existing->id)->update($row);
@@ -287,11 +290,52 @@ class ShippingService
     public function setWaybill(Order $order, string $waybill, User $user): Shipment
     {
         $shipment = $this->activeShipment($order) ?? throw new BiteshipException('Pesanan ini belum punya pengiriman aktif (mungkin sudah dibatalkan). Booking kurir dulu.');
+        $old = $shipment->waybill_id;
+
+        // Nomor yang ditempel harus dikenali Everpro, supaya resi asal-asalan tidak tersimpan.
+        if ($shipment->provider === 'everpro' && $this->everpro->configured() && ! $this->everpro->verifyWaybill($waybill)) {
+            throw new BiteshipException("Nomor resi {$waybill} tidak ditemukan di Everpro. Periksa lagi nomornya di web Everpro (pastikan order sudah dibayar).");
+        }
+
         $shipment->forceFill(['waybill_id' => $waybill])->save();
-        Audit::log('shipping.waybill_manual', $order, null, ['waybill' => $waybill]);
+        if ($old !== null && $old !== $waybill) {
+            // Resi diganti: PDF lama milik nomor yang salah tidak boleh dipakai lagi.
+            $this->dropAutoLabel($order->id, $old);
+        }
+        Audit::log('shipping.waybill_manual', $order, null, ['waybill' => $waybill, 'previous' => $old]);
         $this->attachLabel($shipment, $user);
 
         return $shipment->refresh();
+    }
+
+    /** Hapus resi PDF yang diambil otomatis untuk nomor tertentu (resi yang diunggah manual tidak disentuh). */
+    private function dropAutoLabel(int $orderId, string $waybill): void
+    {
+        $label = DB::table('shipping_labels')->where('order_id', $orderId)->where('original_name', 'resi-'.$waybill.'.pdf')->first();
+        if ($label) {
+            Storage::disk('local')->delete($label->file_path);
+            DB::table('shipping_labels')->where('id', $label->id)->delete();
+        }
+    }
+
+    /**
+     * Penyedia yang tidak bisa dibatalkan dari ERP (Everpro): setelah dibatalkan di dashboard-nya, pengiriman
+     * ditandai batal di sini supaya Gudang bisa membooking ulang. Resi PDF-nya ikut dibuang karena sudah tidak berlaku.
+     */
+    public function markCancelledExternally(Order $order, string $reason, User $user): Shipment
+    {
+        $shipment = $this->activeShipment($order) ?? throw new BiteshipException('Pesanan ini tidak punya pengiriman aktif untuk dibatalkan.');
+        $driver = $this->driver($shipment->provider);
+        if ($driver->supportsCancel()) {
+            throw new BiteshipException('Pengiriman ini dibatalkan lewat tombol Batalkan pengiriman.');
+        }
+        $shipment->update(['status' => 'CANCELED']);
+        if ($shipment->waybill_id) {
+            $this->dropAutoLabel($order->id, $shipment->waybill_id);
+        }
+        Audit::log('shipping.cancel_external', $order, null, ['provider' => $shipment->provider, 'waybill' => $shipment->waybill_id, 'reason' => $reason]);
+
+        return $shipment;
     }
 
     public function cancel(Order $order, string $reason, User $user): Shipment
@@ -299,7 +343,7 @@ class ShippingService
         $shipment = $this->activeShipment($order) ?? throw new BiteshipException('Pesanan ini tidak punya pengiriman aktif untuk dibatalkan.');
         $driver = $this->driver($shipment->provider);
         if (! $driver->supportsCancel()) {
-            throw new BiteshipException("Pengiriman {$driver->label()} dibatalkan lewat dashboard {$driver->label()}.");
+            throw new BiteshipException("Pengiriman {$driver->label()} tidak bisa dibatalkan dari ERP. Batalkan di web {$driver->label()}, lalu tekan \"Pengiriman dibatalkan?\" di kartu Pengiriman pesanan ini");
         }
         $driver->cancel($shipment, $reason);
         $shipment->update(['status' => 'CANCELED']);

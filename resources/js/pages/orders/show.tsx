@@ -40,7 +40,7 @@ interface Props {
         customer: { id: number; code: string; name: string; type: string; phone: string | null; address: string | null; city: string | null };
         invoice: { number: string } | null;
         courier: string | null;
-        label: { name: string; is_pdf: boolean; by: string | null; at: string } | null;
+        label: { name: string; is_pdf: boolean; by: string | null; at: string; downloaded: string | null } | null;
         items: Item[];
         histories: { at: string; note: string; by: string | null }[];
     };

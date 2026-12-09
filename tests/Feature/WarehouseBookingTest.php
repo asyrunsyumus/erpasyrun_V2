@@ -55,6 +55,8 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->owner)->put('/shop-settings/shipping/provider', ['provider' => 'everpro'])->assertSessionHasNoErrors();
     }
 
+    private ?string $knownAwb = null;
+
     /** @param list<array<string, mixed>> $awbSeq isi data untuk setiap pemanggilan endpoint AWB berurutan (yang terakhir diulang) */
     private function fakeApi(int $cash = 150000, array $awbSeq = [['awb_number' => 'AWB-777']]): void
     {
@@ -70,7 +72,10 @@ class WarehouseBookingTest extends TestCase
             self::HOST.'/shipment/v2/orders' => Http::response(['actual_price' => 18000, 'client_order_no' => 'x']),
             self::HOST.'/shipment/v1/orders/*/generate' => Http::response(['status' => 'success', 'data' => null]),
             self::HOST.'/shipment/v1/orders/*/awb' => $awb,
-            self::HOST.'/shipment/v1/orders/*/label' => Http::response(['status' => 'success', 'data' => ['url_label_pdf' => 'https://files.everpro.example/label.pdf']]),
+            // Resi yang dikenal Everpro; bila $knownAwb diisi, nomor lain dijawab 404 (resi asal-asalan).
+            self::HOST.'/shipment/v1/orders/*/label' => fn (Request $r) => $this->knownAwb !== null && ! str_contains($r->url(), '/'.$this->knownAwb.'/') && ! str_contains($r->url(), '/AWB-777/')
+                ? Http::response(['status' => 'error', 'errors' => [['code' => 'not_found', 'message' => 'data not found']]], 404)
+                : Http::response(['status' => 'success', 'data' => ['url_label_pdf' => 'https://files.everpro.example/label.pdf']]),
             'files.everpro.example/label.pdf' => Http::response("%PDF-1.4\n%fake\n", 200, ['Content-Type' => 'application/pdf']),
             self::HOST.'/balance/v1/detail' => Http::response(['status' => 'success', 'data' => ['cash' => $cash]]),
             // Rincian order & pelacakan tidak dipakai di sini: jangan sampai keluar ke jaringan sungguhan.
@@ -241,13 +246,26 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->gudang)->postJson("/warehouse/orders/{$a->id}/book", ['mode' => 'drop'])->assertStatus(409)->assertJsonPath('ok', false);
     }
 
-    public function test_shipping_note_lists_each_book_with_its_quantity()
+    public function test_package_name_is_book_and_quantity_only_and_note_is_fixed()
     {
         $this->fakeApi();
         $o = $this->readyOrder();
         $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
 
-        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && str_contains($r['shipping_note'], "Pesanan {$o->number}") && str_contains($r['shipping_note'], 'Arbain (2 pcs)'));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders')
+            && $r['package_desc'] === 'Arbain (2 pcs)'
+            && ! str_contains($r['package_desc'], $o->number) && ! str_contains(strtolower($r['package_desc']), 'pesanan')
+            && $r['shipping_note'] === 'Mohon Tidak Dibanting');
+    }
+
+    public function test_package_name_falls_back_to_buku_when_too_long()
+    {
+        $this->fakeApi();
+        $o = $this->readyOrder();
+        $o->items->first()->product->update(['title_latin' => str_repeat('Kitab Panjang Sekali ', 8)]);
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && $r['package_desc'] === 'Buku');
     }
 
     public function test_resi_is_fetched_after_manual_payment_even_with_another_field_name()
@@ -302,7 +320,85 @@ class WarehouseBookingTest extends TestCase
         $o = $this->readyOrder();
 
         $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/refresh")->assertSessionHasErrors('shipping');
-        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => '201919735813'])->assertSessionHasErrors('shipping');
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => '201919735813'])->assertSessionHasErrors('waybill');
         $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancel", ['reason' => 'tes'])->assertSessionHasErrors('shipping');
+    }
+
+    public function test_made_up_waybill_is_rejected_and_a_wrong_one_can_be_replaced()
+    {
+        Storage::fake('local');
+        $this->knownAwb = '201919735813';
+        $this->fakeApi(150000, [[]]);
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        // Nomor asal-asalan tidak dikenali Everpro → ditolak, tidak tersimpan.
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => '625453782'])->assertSessionHasErrors('waybill');
+        $this->assertNull(Shipment::first()->waybill_id);
+
+        // Nomor benar tersimpan; lalu dikoreksi ke nomor lain, resi PDF lama diganti.
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => '201919735813'])->assertSessionHasNoErrors();
+        $this->assertSame('resi-201919735813.pdf', DB::table('shipping_labels')->where('order_id', $o->id)->value('original_name'));
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => 'AWB-777'])->assertSessionHasNoErrors();
+        $this->assertSame('AWB-777', Shipment::first()->waybill_id);
+        $this->assertSame(1, DB::table('shipping_labels')->where('order_id', $o->id)->count());
+        $this->assertSame('resi-AWB-777.pdf', DB::table('shipping_labels')->where('order_id', $o->id)->value('original_name'));
+    }
+
+    public function test_everpro_cannot_be_cancelled_from_erp_but_can_be_marked_cancelled_after_doing_it_on_their_web()
+    {
+        Storage::fake('local');
+        $this->fakeApi();
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->get("/orders/{$o->id}")->assertInertia(fn ($p) => $p->where('shipment.can_cancel', false)->where('shipment.can_mark_cancelled', true));
+        // Tidak ada panggilan pembatalan ke API Everpro (selalu error 500 di sana).
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancel", ['reason' => 'tes'])->assertSessionHasErrors('shipping');
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/cancel'));
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancelled", ['reason' => ''])->assertSessionHasErrors('reason');
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancelled", ['reason' => 'pembeli batal'])->assertSessionHasNoErrors();
+        $this->assertSame('CANCELED', Shipment::first()->status);
+        $this->assertSame(0, DB::table('shipping_labels')->where('order_id', $o->id)->count(), 'resi lama yang sudah tidak berlaku dibuang');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'shipping.cancel_external']);
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->where('cancelled.labels.0.rebook', true));
+    }
+
+    public function test_label_downloaded_marker_is_shown_and_reset_for_a_new_label()
+    {
+        Storage::fake('local');
+        $this->fakeApi();
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->get('/labels')->assertInertia(fn ($p) => $p->where('labels.0.downloaded', null));
+        $this->actingAs($this->admin)->post('/labels/downloaded', ['order_ids' => [$o->id]])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->get('/labels')->assertInertia(fn ($p) => $p->where('labels.0.downloaded', fn ($v) => is_string($v) && $v !== ''));
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->where('groups.0.orders.0.label_downloaded', fn ($v) => is_string($v) && $v !== ''));
+        $this->actingAs($this->admin)->get("/orders/{$o->id}")->assertInertia(fn ($p) => $p->where('order.label.downloaded', fn ($v) => is_string($v) && $v !== ''));
+
+        // Resi dengan nomor baru = berkas baru, belum pernah diunduh.
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/shipping/waybill", ['waybill' => 'AWB-888'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->get('/labels')->assertInertia(fn ($p) => $p->where('labels.0.downloaded', null));
+    }
+
+    public function test_egypt_inbound_list_is_sequential_without_buyer_or_maktabah_names()
+    {
+        $this->actingAs($this->gudang)->get('/warehouse/inbound/print')->assertOk()->assertInertia(fn ($p) => $p->component('warehouse/inbound-print')->has('groups', 0));
+
+        $sid = DB::table('baggage_schedules')->insertGetId(['depart_date' => now()->addDays(3)->toDateString(), 'carrier_contact' => 'Pak Ali', 'created_by' => $this->admin->id, 'created_at' => now(), 'updated_at' => now()]);
+        $toko = Maktabah::create(['name' => 'Dar al-Salam']);
+        $b = Product::create(['title_latin' => 'Bidayah', 'weight_grams' => 300, 'primary_maktabah_id' => $toko->id, 'price_egp' => 100, 'price_regular' => 50000, 'price_reseller' => 40000]);
+        $a = Product::create(['title_latin' => 'Arbain', 'weight_grams' => 300, 'primary_maktabah_id' => $toko->id, 'price_egp' => 100, 'price_regular' => 50000, 'price_reseller' => 40000]);
+        foreach ([[$b, 2], [$a, 3]] as [$p, $q]) {
+            DB::table('inbound_lines')->insert(['baggage_schedule_id' => $sid, 'product_id' => $p->id, 'qty' => $q, 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        $this->actingAs($this->gudang)->get('/warehouse/inbound/print')->assertOk()->assertInertia(fn ($p) => $p
+            ->has('groups', 1)->where('groups.0.total_qty', 5)
+            ->where('groups.0.items.0.title_latin', 'Arbain')->where('groups.0.items.0.qty', 3)
+            ->where('groups.0.items.1.title_latin', 'Bidayah')
+            ->missing('groups.0.items.0.maktabah')->missing('groups.0.items.0.customer'));
     }
 }

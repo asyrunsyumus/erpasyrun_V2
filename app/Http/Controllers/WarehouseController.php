@@ -20,6 +20,38 @@ use Inertia\Response;
 /** Hanya Tim Gudang (route). Tidak ada harga beli, HPP, atau data hutang di sini. */
 class WarehouseController extends Controller
 {
+    /**
+     * Daftar kiriman dari Mesir yang menunggu dicentang: berurutan per jadwal bagasi, tanpa nama pemesan
+     * maupun maktabah, siap dicetak / disimpan sebagai PDF untuk mencocokkan barang.
+     */
+    public function inboundPrint(): Response
+    {
+        $rows = DB::table('inbound_lines as l')
+            ->join('products as p', 'p.id', '=', 'l.product_id')
+            ->join('baggage_schedules as s', 's.id', '=', 'l.baggage_schedule_id')
+            ->whereNull('l.received_at')
+            ->orderBy('s.depart_date')->orderBy('s.id')->orderBy('p.title_latin')
+            ->get(['l.qty', 'p.id as product_id', 'p.title_latin', 'p.title_ar', 'p.photo_path', 's.id as schedule_id', 's.depart_date', 's.carrier_contact']);
+
+        $groups = $rows->groupBy('schedule_id')->map(fn ($lines) => [
+            'schedule' => CarbonImmutable::parse($lines->first()->depart_date)->locale('id')->translatedFormat('l, j F Y'),
+            'carrier' => $lines->first()->carrier_contact,
+            'total_qty' => (int) $lines->sum('qty'),
+            'items' => $lines->groupBy('product_id')->map(fn ($l) => [
+                'product_id' => $l->first()->product_id,
+                'title_latin' => $l->first()->title_latin,
+                'title_ar' => $l->first()->title_ar,
+                'has_photo' => (bool) $l->first()->photo_path,
+                'qty' => (int) $l->sum('qty'),
+            ])->values(),
+        ])->values();
+
+        return Inertia::render('warehouse/inbound-print', [
+            'groups' => $groups,
+            'printedAt' => now()->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('l, j F Y H.i').' WIB',
+        ]);
+    }
+
     public function index(): Response
     {
         $inbound = DB::table('inbound_lines as l')
@@ -70,7 +102,7 @@ class WarehouseController extends Controller
             ->whereIn('i.order_id', $orders->pluck('id'))
             ->get(['i.id', 'i.order_id', 'i.qty', 'p.id as product_id', 'p.title_latin', 'p.title_ar', 'p.photo_path', 'k.id as checked'])
             ->groupBy('order_id');
-        $labels = DB::table('shipping_labels')->whereIn('order_id', $orders->pluck('id'))->pluck('order_id')->flip();
+        $labels = DB::table('shipping_labels')->whereIn('order_id', $orders->pluck('id'))->get(['order_id', 'downloaded_at'])->keyBy('order_id');
 
         $groups = $orders->groupBy('customer_id')->map(fn ($os) => [
             'customer' => $os->first()->customer,
@@ -80,6 +112,8 @@ class WarehouseController extends Controller
                 'number' => $o->number,
                 'channel' => $o->channel,
                 'has_label' => isset($labels[$o->id]),
+                'label_downloaded' => isset($labels[$o->id]) && $labels[$o->id]->downloaded_at
+                    ? CarbonImmutable::parse($labels[$o->id]->downloaded_at, config('app.timezone'))->setTimezone('Asia/Jakarta')->locale('id')->translatedFormat('j M, H.i') : null,
                 'paid' => $o->payment_status === 'paid',
                 'courier' => $o->courier_label,
                 'has_courier' => (bool) ($o->courier_company && $o->courier_type),

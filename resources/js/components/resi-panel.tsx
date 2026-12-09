@@ -16,6 +16,7 @@ export interface ShipmentInfo {
     is_test: boolean;
     active: boolean;
     can_cancel: boolean;
+    can_mark_cancelled: boolean;
     can_refresh: boolean;
     type?: string;
     pickup_at?: string | null;
@@ -26,25 +27,42 @@ export interface ShipmentInfo {
  * (Everpro meminta PIN, jadi tidak bisa dibayar otomatis dari ERP). Bila nomor resi tidak ikut masuk,
  * nomornya bisa ditempel di sini; resi PDF-nya lalu diambil otomatis.
  */
-export function WaybillEntry({ action, reference }: { action: string; reference?: string | null }) {
+export function WaybillEntry({ action, reference, current }: { action: string; reference?: string | null; current?: string | null }) {
     const f = useForm({ waybill: '' });
+    const [open, setOpen] = useState(!current);
+
+    // Nomor sudah ada: bisa dikoreksi bila salah ketik. Nomor baru diperiksa ke Everpro dulu sebelum disimpan.
+    if (!open) {
+        return (
+            <button type="button" className="text-brand mt-1 w-fit text-[13px] font-medium" onClick={() => setOpen(true)}>
+                Ubah nomor resi
+            </button>
+        );
+    }
 
     return (
         <form
             className="mt-1 grid w-full gap-1.5"
             onSubmit={(e) => {
                 e.preventDefault();
-                f.post(action, { preserveScroll: true, onSuccess: () => f.reset() });
+                f.post(action, { preserveScroll: true, onSuccess: () => { f.reset(); if (current) setOpen(false); } });
             }}
         >
             <p className="text-ink-3 text-[12.5px]">
-                Order di Everpro dibayar manual di web Everpro (tombol Bayar{reference ? `, cari ${reference}` : ''}), lalu tekan Ambil resi. Bila nomor resi tidak ikut masuk, tempel di sini:
+                {current
+                    ? 'Salah nomor? Tempel nomor resi yang benar dari web Everpro. Nomornya diperiksa dulu ke Everpro sebelum disimpan.'
+                    : `Order di Everpro dibayar manual di web Everpro (tombol Bayar${reference ? `, cari ${reference}` : ''}), lalu tekan Ambil resi. Bila nomor resi tidak ikut masuk, tempel di sini:`}
             </p>
             <div className="flex gap-2">
                 <input className="border-input num h-9 min-w-0 flex-1 rounded-[10px] border px-3 text-sm" value={f.data.waybill} onChange={(e) => f.setData('waybill', e.target.value)} placeholder="Nomor resi dari Everpro" />
                 <Btn size="sm" disabled={f.processing || f.data.waybill.trim().length < 5}>
-                    Simpan resi
+                    {f.processing ? 'Memeriksa…' : 'Simpan resi'}
                 </Btn>
+                {current && (
+                    <Btn size="sm" type="button" onClick={() => { f.reset(); f.clearErrors(); setOpen(false); }}>
+                        Batal
+                    </Btn>
+                )}
             </div>
             {f.errors.waybill && <p className="text-bad text-[13px]">{f.errors.waybill}</p>}
         </form>
@@ -86,7 +104,7 @@ interface Props {
     orderId: number;
     orderNumber: string;
     shipment: ShipmentInfo | null;
-    label: { name: string; is_pdf: boolean; by: string | null; at: string } | null;
+    label: { name: string; is_pdf: boolean; by: string | null; at: string; downloaded: string | null } | null;
     courier: string | null;
     buyer: { name: string; phone: string | null };
     canUpload: boolean;
@@ -146,7 +164,7 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
     };
     const cancel = () => {
         setBusy(true);
-        router.post(`/orders/${orderId}/shipping/cancel`, { reason }, { preserveScroll: true, onFinish: () => setBusy(false), onSuccess: () => { setCancelling(false); setReason(''); } });
+        router.post(shipment?.can_cancel ? `/orders/${orderId}/shipping/cancel` : `/orders/${orderId}/shipping/cancelled`, { reason }, { preserveScroll: true, onFinish: () => setBusy(false), onSuccess: () => { setCancelling(false); setReason(''); } });
     };
 
     return (
@@ -177,32 +195,38 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
                     <p className="text-ink-2">
                         Nomor resi: <b className="num text-ink font-medium select-all">{shipment.waybill_id ?? 'menyusul dari kurir'}</b>
                     </p>
-                    {shipment.active && shipment.can_refresh && !shipment.waybill_id && <WaybillEntry action={`/orders/${orderId}/shipping/waybill`} reference={orderNumber} />}
-                    {shipment.active && (shipment.can_refresh || shipment.can_cancel) && (
+                    {shipment.active && shipment.can_refresh && <WaybillEntry action={`/orders/${orderId}/shipping/waybill`} reference={orderNumber} current={shipment.waybill_id} />}
+                    {shipment.active && (shipment.can_refresh || shipment.can_cancel || shipment.can_mark_cancelled) && (
                         <div className="mt-1 flex flex-wrap gap-2">
                             {shipment.can_refresh && (
                                 <Btn size="sm" onClick={refresh} disabled={busy}>
                                     <RefreshCw className="size-4" /> {shipment.waybill_id ? 'Perbarui status' : 'Ambil resi'}
                                 </Btn>
                             )}
-                            {shipment.can_cancel && !cancelling && (
+                            {(shipment.can_cancel || shipment.can_mark_cancelled) && !cancelling && (
                                 <Btn size="sm" variant="ghost" onClick={() => setCancelling(true)} disabled={busy}>
-                                    Batalkan pengiriman
+                                    {shipment.can_cancel ? 'Batalkan pengiriman' : 'Pengiriman dibatalkan?'}
                                 </Btn>
                             )}
                         </div>
                     )}
                     {cancelling && (
                         <div className="border-line mt-1 grid gap-2 rounded-xl border p-3">
+                            {shipment.can_mark_cancelled && !shipment.can_cancel ? (
+                                <p className="text-ink-2 text-[13px]">
+                                    Pengiriman {shipment.provider} <b className="font-medium">tidak bisa dibatalkan dari ERP</b>. Batalkan dulu di web {shipment.provider} (cari {orderNumber}), lalu catat di sini supaya Tim Gudang bisa membooking kurir lagi.
+                                </p>
+                            ) : (
+                                <p className="text-ink-3 text-[12.5px]">Hanya bisa sebelum paket dijemput atau diserahkan ke kurir.</p>
+                            )}
                             <label className="text-[13px] font-medium">Alasan pembatalan</label>
                             <input className="border-input h-10 rounded-[10px] border px-3" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="mis. pembeli membatalkan" autoFocus />
-                            <p className="text-ink-3 text-[12.5px]">Hanya bisa sebelum paket dijemput atau diserahkan ke kurir.</p>
                             <div className="flex justify-end gap-2">
                                 <Btn size="sm" onClick={() => setCancelling(false)}>
                                     Tidak jadi
                                 </Btn>
                                 <Btn size="sm" variant="primary" onClick={cancel} disabled={busy || !reason.trim()}>
-                                    Batalkan
+                                    {shipment.can_cancel ? 'Batalkan' : `Sudah dibatalkan di ${shipment.provider}`}
                                 </Btn>
                             </div>
                         </div>
@@ -225,13 +249,28 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
                         <Btn size="sm" variant="primary" onClick={send} disabled={!img}>
                             <Send className="size-4" /> Kirim via WhatsApp
                         </Btn>
-                        <Btn size="sm" onClick={() => img && downloadBlob(img.blob, `resi-${orderNumber}.jpg`)} disabled={!img}>
+                        <Btn
+                            size="sm"
+                            onClick={() => {
+                                if (!img) return;
+                                downloadBlob(img.blob, `resi-${orderNumber}.jpg`);
+                                router.post('/labels/downloaded', { order_ids: [orderId] }, { preserveScroll: true, preserveState: true });
+                            }}
+                            disabled={!img}
+                        >
                             <Download className="size-4" /> Unduh JPG
                         </Btn>
-                        <a href={`/orders/${orderId}/label`} target="_blank" rel="noopener" className="text-brand ml-auto self-center text-sm font-medium">
+                        <a
+                            href={`/orders/${orderId}/label`}
+                            target="_blank"
+                            rel="noopener"
+                            onClick={() => router.post('/labels/downloaded', { order_ids: [orderId] }, { preserveScroll: true, preserveState: true })}
+                            className="text-brand ml-auto self-center text-sm font-medium"
+                        >
                             File asli
                         </a>
                     </div>
+                    {label.downloaded && <p className="bg-warn-soft text-warn rounded-lg px-3 py-1.5 text-[13px] font-medium">Sudah diunduh/dicetak · {label.downloaded}. Hati-hati jangan sampai resi dobel.</p>}
                     <p className="text-ink-3 text-[12.5px]">
                         {label.by} · {label.at}. Di HP, gambar langsung terlampir ke WhatsApp; di komputer, gambar diunduh lalu dilampirkan ke chat.
                     </p>

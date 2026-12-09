@@ -64,7 +64,7 @@ class EverproTest extends TestCase
         return Order::latest('id')->first();
     }
 
-    private function fakeApi(bool $awbReady = true, bool $generateFails = false, bool $createFails = false, bool $cancelFails = false): void
+    private function fakeApi(bool $awbReady = true, bool $generateFails = false, bool $createFails = false, bool $cancelFails = false, array $createBody = ['actual_price' => 18000, 'actual_insurance_price' => 0, 'client_order_no' => 'x', 'requested_price' => 18000]): void
     {
         $rate = fn (string $code, int $price, string $name) => ['rate_code' => $code, 'signed_key' => "sk-{$code}", 'price' => $price, 'insurance_price' => 0, 'cashback' => 0, 'surcharge' => 0, 'min_duration' => 2, 'max_duration' => 3, 'is_flat_rate' => false, 'logistic_name' => $name, 'logistic_code' => strtolower($name)];
         Http::fake([
@@ -77,7 +77,7 @@ class EverproTest extends TestCase
             // Dokumentasi Everpro PRABAYAR: POST /shipment/v2/orders; respons sukses berisi data null.
             self::HOST.'/shipment/v2/orders' => $createFails
                 ? Http::response(['status' => 'error', 'errors' => [['code' => 'forbidden', 'message' => 'create order access is not enabled']]], 403)
-                : Http::response(['actual_price' => 18000, 'actual_insurance_price' => 0, 'client_order_no' => 'x', 'requested_price' => 18000]),
+                : Http::response($createBody),
             self::HOST.'/shipment/v1/orders/*/generate' => $generateFails
                 ? Http::response(['status' => 'error', 'errors' => [['code' => 'x', 'message' => 'Akses generate AWB belum aktif']]], 400)
                 : Http::response(['status' => 'success', 'data' => null]),
@@ -95,7 +95,7 @@ class EverproTest extends TestCase
         ]);
     }
 
-    public function test_approving_order_cancellation_also_cancels_the_courier_booking()
+    public function test_approving_order_cancellation_does_not_block_and_reminds_to_cancel_on_everpro_web()
     {
         Storage::fake('local');
         $this->fakeApi();
@@ -106,27 +106,12 @@ class EverproTest extends TestCase
 
         $this->actingAs($this->admin)->post("/orders/{$o->id}/cancel", ['reason' => 'Pembeli batal beli'])->assertSessionHasNoErrors();
         $cid = DB::table('cancellations')->value('id');
-        $this->actingAs($this->owner)->post("/cancellations/{$cid}/approve", ['refund_amount' => 0])->assertSessionHas('success', fn ($m) => str_contains($m, 'kurir ikut dibatalkan'));
-
-        $this->assertSame('CANCELED', Shipment::where('order_id', $o->id)->value('status'));
-        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/cancel'));
-    }
-
-    public function test_courier_cancel_failure_does_not_block_order_cancellation_and_warns()
-    {
-        Storage::fake('local');
-        $this->fakeApi(cancelFails: true);
-        $this->configure();
-        $o = $this->order();
-        $o->update(['status' => OrderStatus::SiapPacking]);
-        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasNoErrors();
-
-        $this->actingAs($this->admin)->post("/orders/{$o->id}/cancel", ['reason' => 'Pembeli batal beli'])->assertSessionHasNoErrors();
-        $cid = DB::table('cancellations')->value('id');
-        $this->actingAs($this->owner)->post("/cancellations/{$cid}/approve", ['refund_amount' => 0])->assertSessionHas('success', fn ($m) => str_contains($m, 'PENTING') && str_contains($m, 'sudah dijemput'));
+        // API pembatalan Everpro tidak dipakai (selalu error 500): pesanan tetap batal, pengguna diingatkan membatalkan di web Everpro.
+        $this->actingAs($this->owner)->post("/cancellations/{$cid}/approve", ['refund_amount' => 0])->assertSessionHas('success', fn ($m) => str_contains($m, 'PENTING') && str_contains($m, 'web Everpro'));
 
         $this->assertSame(OrderStatus::Dibatalkan, $o->fresh()->status);
         $this->assertNotSame('CANCELED', Shipment::where('order_id', $o->id)->value('status'));
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/cancel'));
     }
 
     public function test_only_owner_manages_everpro_and_secrets_are_encrypted_and_never_returned()
@@ -291,6 +276,18 @@ class EverproTest extends TestCase
         $this->actingAs($this->gudang)->get("/orders/{$o->id}/label")->assertOk();
     }
 
+    public function test_everpro_own_order_number_is_captured_wherever_it_appears_in_the_response()
+    {
+        Storage::fake('local');
+        $this->fakeApi(createBody: ['status' => 'success', 'data' => ['detail' => ['trx' => 'TRD2026120814129'], 'client_order_no' => 'x']]);
+        $this->configure();
+        $o = $this->order();
+        $o->update(['status' => OrderStatus::SiapPacking]);
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG'])->assertSessionHasNoErrors();
+        $this->assertSame('TRD2026120814129', Shipment::first()->biteship_order_id);
+    }
+
     public function test_booking_unavailable_service_asks_to_recheck_and_saves_nothing()
     {
         $this->fakeApi();
@@ -370,11 +367,12 @@ class EverproTest extends TestCase
         $o->update(['status' => OrderStatus::SiapPacking]);
         $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping", ['courier_company' => 'sicepat', 'courier_type' => 'SICEPAT_REG']);
 
-        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancel", ['reason' => ''])->assertSessionHasErrors('reason');
-        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancel", ['reason' => 'pembeli batal'])->assertSessionHasNoErrors();
-        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/cancel') && $r['cancel_reason'] === 'pembeli batal');
+        // Pembatalan dilakukan di web Everpro; ERP hanya mencatat (tanpa memanggil API pembatalan).
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancelled", ['reason' => ''])->assertSessionHasErrors('reason');
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancelled", ['reason' => 'pembeli batal'])->assertSessionHasNoErrors();
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/cancel'));
         $this->assertSame('CANCELED', Shipment::first()->status);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'shipping.cancel']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'shipping.cancel_external']);
 
         // Setelah dibatalkan, order bisa dibooking ulang. Everpro melarang client_order_no yang
         // sudah CANCELED dipakai lagi, jadi referensinya diberi akhiran -R2.
@@ -385,8 +383,8 @@ class EverproTest extends TestCase
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/shipment/v2/orders') && $r['client_order_no'] === $o->number.'-R2');
 
         // Pembatalan berikutnya memakai referensi booking yang aktif.
-        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancel", ['reason' => 'ganti kurir lagi'])->assertSessionHasNoErrors();
-        Http::assertSent(fn (Request $r) => str_contains($r->url(), rawurlencode($o->number.'-R2').'/cancel'));
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancelled", ['reason' => 'ganti kurir lagi'])->assertSessionHasNoErrors();
+        $this->assertSame(2, Shipment::where('status', 'CANCELED')->count());
 
         // Callback CANCELED untuk pengiriman yang sudah dibatalkan tetap bisa dicocokkan.
         $this->postJson('/webhooks/everpro', ['client_order_no' => $o->number, 'tracking_code' => 'CANCELED', 'awb_number' => 'AWB-777'], ['x-everpro-key' => 'cb-rahasia-789'])->assertOk();
