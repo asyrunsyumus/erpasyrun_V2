@@ -254,7 +254,7 @@ class DashboardController extends Controller
             $used = app(\App\Services\BaggageService::class)->usedGrams($next->id);
             $baggage = [
                 'date' => CarbonImmutable::parse($next->depart_date)->locale('id')->translatedFormat('l, j F'),
-                'days_left' => $now->startOfDay()->diffInDays(CarbonImmutable::parse($next->depart_date), true),
+                'days_left' => (int) $now->startOfDay()->diffInDays(CarbonImmutable::parse($next->depart_date), true),
                 'contact' => $next->carrier_contact,
                 'used_grams' => $used,
                 'quota_grams' => $next->quota_grams,
@@ -279,28 +279,30 @@ class DashboardController extends Controller
                 'name' => $r->name,
                 'type' => $r->type,
                 'amount' => (int) $r->amount,
-                'days' => CarbonImmutable::parse($r->oldest)->diffInDays($now, true),
+                'days' => (int) CarbonImmutable::parse($r->oldest)->diffInDays($now, true),
             ]);
 
+        $net = 'SUM(order_items.line_total - CASE WHEN orders.subtotal > 0 THEN order_items.line_total * orders.discount / orders.subtotal ELSE 0 END)';
         $topProducts = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->join('products', 'products.id', '=', 'order_items.product_id')
             ->whereNull('orders.deleted_at')->where('orders.status', '!=', 'dibatalkan')
             ->where('orders.created_at', '>=', $from)
             ->groupBy('products.id', 'products.title_ar', 'products.title_latin')
-            ->orderByDesc(DB::raw('SUM(order_items.line_total - order_items.qty * COALESCE(order_items.unit_cost, 0))'))
+            // Sama dengan Laporan > Margin per kitab: diskon tingkat pesanan dibagi proporsional ke tiap baris.
+            ->orderByDesc(DB::raw($net.' - SUM(order_items.qty * COALESCE(order_items.unit_cost, 0))'))
             ->limit(5)
             ->get([
                 'products.title_ar', 'products.title_latin',
                 DB::raw('SUM(order_items.qty) as sold'),
-                DB::raw('SUM(order_items.line_total) as revenue'),
-                DB::raw('SUM(order_items.line_total - order_items.qty * COALESCE(order_items.unit_cost, 0)) as profit'),
+                DB::raw($net.' as revenue'),
+                DB::raw($net.' - SUM(order_items.qty * COALESCE(order_items.unit_cost, 0)) as profit'),
             ])
             ->map(fn ($r) => [
                 'title_ar' => $r->title_ar,
                 'title_latin' => $r->title_latin,
                 'sold' => (int) $r->sold,
-                'profit' => (int) $r->profit,
+                'profit' => (int) round($r->profit),
                 'margin' => $r->revenue > 0 ? (int) round($r->profit / $r->revenue * 100) : 0,
             ]);
 

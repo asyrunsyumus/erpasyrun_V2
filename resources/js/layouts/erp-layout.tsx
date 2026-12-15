@@ -184,6 +184,11 @@ export default function ErpLayout({ children }: { children: ReactNode }) {
                         {flash.success}
                     </div>
                 )}
+                {flash?.status && (
+                    <div className="bg-warn-soft text-warn mb-4 rounded-xl px-4 py-3 text-sm font-medium" role="status">
+                        {flash.status}
+                    </div>
+                )}
                 {children}
             </main>
         </div>

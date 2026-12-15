@@ -232,6 +232,9 @@ export default function Reports({ tab, from, to, summary, data }: Props) {
                                         )}
                                         {k === 'umur_hari' && Number(r[k]) > 30 && <span className="text-bad"> ●</span>}
                                         {k === 'modal' && Number(r.modal_belum_final) > 0 && <small className="text-gold-ink block">{r.modal_belum_final} belum final</small>}
+                                        {k === 'modal' && Number(r.modal_kosong) > 0 && <small className="text-gold-ink block">{r.modal_kosong} modal kosong</small>}
+                                        {k === 'modal_rata' && r.modal_status === 'perkiraan' && <small className="text-gold-ink block">perkiraan dari belanja terakhir</small>}
+                                        {k === 'modal_rata' && r.modal_status === 'kosong' && <small className="text-gold-ink block">modal belum diisi</small>}
                                     </td>
                                 ))}
                             </tr>
@@ -242,7 +245,7 @@ export default function Reports({ tab, from, to, summary, data }: Props) {
                             <tr className="border-line bg-soft border-t font-semibold [&>td]:px-4 [&>td]:py-3">
                                 {cols.map(([k, , t], i) => (
                                     <td key={k} className={t === 'rp' || t === 'num' ? 'text-right' : ''}>
-                                        {i === 0 ? `Total (${data.rows.length})` : t === 'rp' ? rupiah(totalOf(k)) : t === 'num' && k !== 'umur_hari' ? totalOf(k) : ''}
+                                        {i === 0 ? `Total (${data.rows.length})` : k === 'modal_rata' ? (totalOf('stok') > 0 ? rupiah(Math.round(totalOf('nilai_stok') / totalOf('stok'))) : '—') : t === 'rp' ? rupiah(totalOf(k)) : t === 'num' && k !== 'umur_hari' ? totalOf(k) : ''}
                                     </td>
                                 ))}
                             </tr>

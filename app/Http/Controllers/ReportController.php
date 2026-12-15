@@ -126,6 +126,7 @@ class ReportController extends Controller
                 DB::raw('SUM(i.line_total - CASE WHEN o.subtotal > 0 THEN i.line_total * o.discount / o.subtotal ELSE 0 END) as net'),
                 DB::raw('SUM(i.qty * COALESCE(i.unit_cost, 0)) as cost'),
                 DB::raw('SUM(CASE WHEN i.unit_cost IS NULL THEN i.qty ELSE 0 END) as unfinal'),
+                DB::raw('SUM(CASE WHEN i.unit_cost = 0 THEN i.qty ELSE 0 END) as empty_cost'),
             ])
             ->map(function ($r) {
                 $net = (int) round($r->net);
@@ -141,6 +142,8 @@ class ReportController extends Controller
                     'untung' => $net - $cost,
                     'margin_persen' => $net > 0 ? round(($net - $cost) / $net * 100, 1) : 0,
                     'modal_belum_final' => (int) $r->unfinal,
+                    // Modal tercatat 0 (mis. stok awal tanpa harga): untungnya terbaca penuh, padahal modalnya belum diisi.
+                    'modal_kosong' => (int) $r->empty_cost,
                 ];
             })
             ->sortByDesc('untung')->values();
@@ -171,25 +174,47 @@ class ReportController extends Controller
         return ['rows' => $rows->all()];
     }
 
+    /**
+     * Nilai stok = stok × modal rata-rata. Bila modal rata-rata masih 0 (stok masuk tanpa harga: import awal,
+     * opname, tambah stok), dipakai harga belanja terakhir sebagai PERKIRAAN supaya stok tidak bernilai Rp 0,
+     * dan baris ditandai. Tanpa riwayat belanja sama sekali, modalnya "kosong".
+     */
     private function stock(): array
     {
-        $rows = DB::table('product_stock as s')->join('products as p', 'p.id', '=', 's.product_id')
+        $base = DB::table('product_stock as s')->join('products as p', 'p.id', '=', 's.product_id')
             ->whereNull('p.deleted_at')->where('s.qty', '!=', 0)
-            ->orderByDesc(DB::raw('s.qty * s.avg_cost_idr'))
-            ->get(['p.sku', 'p.title_latin', 'p.title_ar', 's.qty', 's.avg_cost_idr', 's.updated_at'])
-            ->map(fn ($r) => [
+            ->get(['s.product_id', 'p.sku', 'p.title_latin', 'p.title_ar', 's.qty', 's.avg_cost_idr', 's.updated_at']);
+
+        $lastCost = [];
+        $needFallback = $base->where('avg_cost_idr', '<=', 0)->pluck('product_id')->all();
+        if ($needFallback !== []) {
+            foreach (DB::table('purchases')->whereIn('product_id', $needFallback)->where('qty', '>', 0)->orderBy('purchased_at')->orderBy('id')->get(['product_id', 'cost_idr', 'qty']) as $p) {
+                $lastCost[$p->product_id] = (int) round($p->cost_idr / $p->qty);
+            }
+        }
+
+        $rows = $base->map(function ($r) use ($lastCost) {
+            $avg = (int) $r->avg_cost_idr;
+            $status = 'ok';
+            if ($avg <= 0) {
+                $avg = $lastCost[$r->product_id] ?? 0;
+                $status = $avg > 0 ? 'perkiraan' : 'kosong';
+            }
+
+            return [
                 'sku' => $r->sku,
                 'kitab' => $r->title_latin,
                 'arab' => $r->title_ar,
                 'stok' => (int) $r->qty,
-                'modal_rata' => (int) $r->avg_cost_idr,
-                'nilai_stok' => (int) $r->qty * (int) $r->avg_cost_idr,
+                'modal_rata' => $avg,
+                'nilai_stok' => (int) $r->qty * $avg,
+                'modal_status' => $status,
                 'terakhir_bergerak' => $r->updated_at ? CarbonImmutable::parse($r->updated_at)->toDateString() : null,
-            ]);
+            ];
+        })->sortByDesc('nilai_stok')->values();
 
         return ['rows' => $rows->all()];
     }
-
     private function resellers(CarbonImmutable $from, CarbonImmutable $to): array
     {
         $rows = DB::table('customers as c')

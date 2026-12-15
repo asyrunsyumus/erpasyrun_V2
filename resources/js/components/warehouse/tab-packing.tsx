@@ -2,6 +2,7 @@ import { BookCourier } from '@/components/book-courier';
 import { Badge, Btn } from '@/components/erp';
 import { WaybillEntry } from '@/components/resi-panel';
 import { Box, IconTitle, type Group, type PackItem, Photo } from '@/components/warehouse/bits';
+import { courierName } from '@/lib/courier';
 import { router } from '@inertiajs/react';
 import { Package, Printer, Truck, User } from 'lucide-react';
 import { useState } from 'react';
@@ -59,7 +60,7 @@ export function TabPacking({ groups }: { groups: Group[] }) {
                                                             <Truck className="text-brand size-[18px] shrink-0" />
                                                             <div className="min-w-0 flex-1">
                                                                 <p className="text-sm font-medium">
-                                                                    {o.shipment.courier} {o.shipment.service}
+                                                                    {courierName(o.shipment.courier, o.shipment.service)}
                                                                     {o.shipment.is_test && <span className="text-ink-3 font-normal"> · uji coba</span>}
                                                                 </p>
                                                                 <p className="text-ink-3 text-[13px]">{o.shipment.type === 'pickup' ? `Dijemput ${o.shipment.pickup_at ?? ''}` : 'Diantar ke agen kurir'}</p>

@@ -21,6 +21,9 @@ class AppServiceProvider extends ServiceProvider
 
         Password::defaults(fn () => Password::min(10)->letters()->numbers());
 
+        // Pesan bawaan Laravel (validasi, login) memakai berkas terjemahan di lang/id, apa pun isi APP_LOCALE di server.
+        $this->app->setLocale('id');
+
         if ($this->app->isProduction()) {
             URL::forceScheme('https');
             // Tautan yang dibuat sistem (mis. reset password) selalu memakai alamat resmi.

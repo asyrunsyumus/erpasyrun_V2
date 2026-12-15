@@ -244,7 +244,7 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                         <tbody>
                             {history.map((h) => (
                                 <tr key={h.id} className="border-line border-b last:border-0 [&>td]:px-4 [&>td]:py-3">
-                                    <td className="text-ink-2 text-sm">
+                                    <td className="text-ink-2 text-sm whitespace-nowrap">
                                         {h.purchased_at}
                                         <small className="text-ink-3 block">
                                             {h.by}
@@ -259,7 +259,7 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                                     <td className="text-right">{h.qty}</td>
                                     <td className="text-right">{egpToText(h.price_egp)}</td>
                                     <td className="text-right">{rateToText(h.rate)}</td>
-                                    {isOwner && <td className="text-right">{rupiah(h.cost_idr ?? 0)}</td>}
+                                    {isOwner && <td className="text-right whitespace-nowrap">{rupiah(h.cost_idr ?? 0)}</td>}
                                     {isOwner && (
                                         <td className="text-right">
                                             <Btn size="sm" variant="ghost" onClick={() => openCorrect(h)} aria-label="Koreksi">

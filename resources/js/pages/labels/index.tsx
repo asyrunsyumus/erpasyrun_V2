@@ -1,5 +1,6 @@
 import { Badge, Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
 import ErpLayout from '@/layouts/erp-layout';
+import { courierName } from '@/lib/courier';
 import { waLink } from '@/lib/phone';
 import { buildLabelsPdf, downloadBlob, labelJpeg } from '@/lib/resi';
 import { useWaybillSync } from '@/lib/waybill-sync';
@@ -25,7 +26,7 @@ type Scope = 'siap' | 'hari' | 'minggu' | 'kirim';
 
 /** Pesan WhatsApp ke customer: nomor resi + kurir. Nomor dari data customer, dinormalkan oleh waLink. */
 function resiText(l: Label): string {
-    return `Assalamu'alaikum ${l.customer}, pesanan ${l.number} sudah dikirim via ${l.courier ?? 'kurir'}${l.service ? ' ' + l.service : ''}. Nomor resi: ${l.waybill_id}. Jazakumullahu khairan.`;
+    return `Assalamu'alaikum ${l.customer}, pesanan ${l.number} sudah dikirim via ${courierName(l.courier, l.service)}. Nomor resi: ${l.waybill_id}. Jazakumullahu khairan.`;
 }
 
 export default function Labels({ labels, scope, canSend, waiting }: { labels: Label[]; scope: Scope; canSend: boolean; waiting: number }) {

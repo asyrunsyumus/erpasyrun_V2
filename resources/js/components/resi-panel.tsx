@@ -1,5 +1,6 @@
 import { Badge, Btn } from '@/components/erp';
 import { rupiah } from '@/lib/format';
+import { courierName } from '@/lib/courier';
 import { waLink } from '@/lib/phone';
 import { downloadBlob, forgetLabel, labelJpeg, shareLabel } from '@/lib/resi';
 import { useWaybillSync } from '@/lib/waybill-sync';
@@ -152,7 +153,7 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
     }, [orderId, sig]);
 
     const text = shipment?.waybill_id
-        ? `Assalamu'alaikum ${buyer.name}, pesanan ${orderNumber} sudah dikirim via ${shipment.courier}${shipment.service ? ' ' + shipment.service : ''}. Nomor resi: ${shipment.waybill_id}. Jazakumullahu khairan.`
+        ? `Assalamu'alaikum ${buyer.name}, pesanan ${orderNumber} sudah dikirim via ${courierName(shipment.courier, shipment.service)}. Nomor resi: ${shipment.waybill_id}. Jazakumullahu khairan.`
         : `Assalamu'alaikum ${buyer.name}, berikut resi pengiriman pesanan ${orderNumber}. Jazakumullahu khairan.`;
 
     const send = async () => {
@@ -200,9 +201,7 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
                             <Truck className="size-[18px]" />
                         </span>
                         <div className="min-w-0 flex-1">
-                            <p className="font-medium">
-                                {shipment.courier} {shipment.service}
-                            </p>
+                            <p className="font-medium">{courierName(shipment.courier, shipment.service)}</p>
                             <p className="text-ink-3 text-[13px]">
                                 {SHIPMENT_STATUS[shipment.status] ?? shipment.status}
                                 {shipment.type === 'pickup' ? ` · dijemput${shipment.pickup_at ? ' ' + shipment.pickup_at : ''}` : shipment.type === 'drop' ? ' · diantar ke agen' : ''}

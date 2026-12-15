@@ -133,7 +133,7 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                         <th>Kategori</th>
                         <th className="text-right">Berat</th>
                         <th className="text-right">Stok</th>
-                        {canReport && <th className="w-36" />}
+                        {canReport && <th className="hidden w-36 md:table-cell" />}
                     </>
                 }
             >
@@ -152,6 +152,11 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                                     {r.title_ar && <span className="ar block text-left">{r.title_ar}</span>}
                                     <span className="text-ink-2 text-[14px]">{r.title_latin}</span>
                                     <small className="text-ink-3 block text-[12px]">{r.sku}</small>
+                                    {canReport && (
+                                        <Btn size="sm" variant="ghost" className="mt-1 !px-0 md:hidden" onClick={() => addLine(r)} disabled={lines.some((l) => l.product_id === r.id)}>
+                                            {lines.some((l) => l.product_id === r.id) ? 'Ditambahkan' : 'Hitungan beda'}
+                                        </Btn>
+                                    )}
                                 </div>
                             </div>
                         </td>
@@ -159,7 +164,7 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                         <td className="text-right">{r.weight_grams ? `${r.weight_grams} g` : <span className="text-ink-3">—</span>}</td>
                         <td className={'font-display text-right text-lg font-semibold ' + (r.qty < 0 ? 'text-bad' : r.qty === 0 ? 'text-ink-3' : '')}>{r.qty}</td>
                         {canReport && (
-                            <td className="text-right">
+                            <td className="hidden text-right md:table-cell">
                                 <Btn size="sm" variant="ghost" onClick={() => addLine(r)} disabled={lines.some((l) => l.product_id === r.id)}>
                                     {lines.some((l) => l.product_id === r.id) ? 'Ditambahkan' : 'Hitungan beda'}
                                 </Btn>
