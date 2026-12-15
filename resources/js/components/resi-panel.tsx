@@ -17,6 +17,7 @@ export interface ShipmentInfo {
     active: boolean;
     can_cancel: boolean;
     can_mark_cancelled: boolean;
+    cancel_pending: boolean;
     can_refresh: boolean;
     type?: string;
     pickup_at?: string | null;
@@ -174,6 +175,12 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
                 {shipment?.is_test && <span className="bg-warn-soft text-warn rounded-full px-2.5 py-0.5 text-[12px] font-medium">Mode uji coba</span>}
                 {label ? <span className="text-ok text-[13px] font-medium">Sudah ada</span> : <span className="text-warn text-[13px] font-medium">Belum ada</span>}
             </div>
+
+            {shipment?.cancel_pending && (
+                <div className="bg-bad-soft text-bad mb-3 rounded-xl px-3 py-2.5 text-[13.5px]">
+                    <b className="font-semibold">Pesanan ini dibatalkan, tapi order {shipment.provider}-nya masih aktif.</b> Batalkan di web {shipment.provider} (cari {orderNumber}) supaya ongkir tidak terbuang, lalu tekan “Perbarui status” atau “Pengiriman dibatalkan?”. Jangan tempel resi ini di paket.
+                </div>
+            )}
 
             {shipment ? (
                 <div className={'mb-3 grid gap-1.5 text-sm ' + (shipment.active ? '' : 'opacity-60')}>

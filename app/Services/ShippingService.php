@@ -276,6 +276,11 @@ class ShippingService
         if ($upd) {
             $shipment->forceFill($upd)->save();
         }
+        if ($this->voidLabelIfCancelled($shipment)) {
+            $this->notice = 'Pengiriman ini sudah dibatalkan di Everpro. Resi lamanya dibuang; Tim Gudang bisa membooking ulang.';
+
+            return $shipment->refresh();
+        }
         if ($shipment->waybill_id && ! DB::table('shipping_labels')->where('order_id', $order->id)->exists()) {
             $this->attachLabel($shipment, $user);
         }
@@ -306,6 +311,28 @@ class ShippingService
         $this->attachLabel($shipment, $user);
 
         return $shipment->refresh();
+    }
+
+    /** Bila statusnya sudah batal (mis. dari callback/pelacakan Everpro), resi PDF yang diambil otomatis dibuang. */
+    public function voidLabelIfCancelled(Shipment $shipment): bool
+    {
+        if (! in_array($shipment->status, self::CANCELED, true)) {
+            return false;
+        }
+        if ($shipment->waybill_id) {
+            $this->dropAutoLabel($shipment->order_id, $shipment->waybill_id);
+        }
+
+        return true;
+    }
+
+    /** Pengiriman Everpro yang masih aktif padahal pesanannya sudah dibatalkan: harus dibatalkan manual di web Everpro. */
+    public function awaitingCourierCancel(): \Illuminate\Support\Collection
+    {
+        return Shipment::with('order.customer')->whereNotIn('status', self::CANCELED)
+            ->whereHas('order', fn ($q) => $q->where('status', OrderStatus::Dibatalkan->value)->whereNull('deleted_at'))
+            ->where('provider', 'everpro')
+            ->latest('id')->get()->unique('order_id')->values();
     }
 
     /** Hapus resi PDF yang diambil otomatis untuk nomor tertentu (resi yang diunggah manual tidak disentuh). */

@@ -92,10 +92,11 @@ interface IndoOrder {
 interface Cancelled {
     orders: { id: number; number: string; customer: string; reason: string | null; final: boolean; at: string; items: string[]; resi: string | null }[];
     labels: { number: string; customer: string; courier: string; waybill_id: string | null; at: string; rebook: boolean }[];
+    pending: { order_id: number; number: string; customer: string; courier: string; waybill_id: string | null }[];
 }
 
 export default function Warehouse({ inbound, arrivals, groups, packCount, bookable, bookSkipped, cancelled, indo }: { inbound: Inbound[]; arrivals: Arrival[]; groups: Group[]; packCount: number; bookable: { id: number; number: string }[]; bookSkipped: { number: string; why: string }[]; cancelled: Cancelled; indo: IndoOrder[] }) {
-    const cancelCount = cancelled.orders.length + cancelled.labels.length;
+    const cancelCount = cancelled.orders.length + cancelled.labels.length + cancelled.pending.length;
     const receiveArrival = (id: number) => router.post(`/warehouse/arrivals/${id}/receive`, {}, { preserveScroll: true });
     const receiveArrivalsAll = () => router.post('/warehouse/arrivals/receive-all', {}, { preserveScroll: true });
     const { errors } = usePage().props as unknown as { errors: Record<string, string> };
@@ -280,6 +281,25 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
                             <p className="font-medium">Tidak ada pesanan atau resi yang dibatalkan.</p>
                             <p className="text-ink-3 mt-1 text-sm">Yang batal dalam 30 hari terakhir tampil di sini.</p>
                         </div>
+                    )}
+                    {cancelled.pending.length > 0 && (
+                        <section className="card border-bad border">
+                            <h2 className="text-bad font-display mb-1 text-lg leading-tight font-semibold">Resi masih aktif, perlu dibatalkan di Everpro ({cancelled.pending.length})</h2>
+                            <p className="text-ink-3 mb-3 text-[13px]">Pesanannya sudah batal. Jangan tempel resi ini di paket. Minta Admin/Owner membatalkannya di web Everpro.</p>
+                            <ul className="grid gap-2">
+                                {cancelled.pending.map((p) => (
+                                    <li key={p.order_id} className="border-line rounded-xl border p-3">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <b className="num font-medium">{p.number}</b>
+                                            <span className="text-ink-2 text-sm">{p.customer}</span>
+                                        </div>
+                                        <p className="text-ink-3 mt-1 text-[12.5px]">
+                                            {p.courier} · resi <span className="num">{p.waybill_id ?? 'belum keluar'}</span>
+                                        </p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
                     )}
                     {cancelled.orders.length > 0 && (
                         <section className="card">

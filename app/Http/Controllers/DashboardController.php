@@ -70,6 +70,18 @@ class DashboardController extends Controller
         }
 
         if (in_array($role, [Role::Owner, Role::Admin], true)) {
+            $stuck = app(\App\Services\ShippingService::class)->awaitingCourierCancel();
+            $tasks[] = [
+                'count' => $stuck->count(),
+                'title' => 'Resi Everpro perlu dibatalkan di web Everpro',
+                'detail' => $stuck->isEmpty() ? 'Semua resi pesanan batal sudah dibatalkan' : 'Pesanan sudah batal, tetapi order kurirnya masih aktif (ongkir bisa terbuang)',
+                'action' => 'Periksa',
+                'href' => $stuck->isEmpty() ? '/orders?status=dibatalkan' : '/orders/'.$stuck->first()->order_id,
+                'urgent' => $stuck->isNotEmpty(),
+            ];
+        }
+
+        if (in_array($role, [Role::Owner, Role::Admin], true)) {
             $tasks[] = [
                 'count' => DB::table('indo_purchases')->where('status', 'to_order')->count(),
                 'title' => 'Kitab perlu dipesan ke supplier Indonesia',

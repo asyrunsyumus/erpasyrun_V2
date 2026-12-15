@@ -365,6 +365,28 @@ class WarehouseBookingTest extends TestCase
         $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->where('cancelled.labels.0.rebook', true));
     }
 
+    public function test_cancelled_order_with_live_everpro_booking_is_flagged_until_cancelled_on_everpro()
+    {
+        Storage::fake('local');
+        $this->fakeApi();
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/cancel", ['reason' => 'pembeli batal'])->assertSessionHasNoErrors();
+        $cid = DB::table('cancellations')->value('id');
+        $this->actingAs($this->owner)->post("/cancellations/{$cid}/approve", ['refund_amount' => 0])->assertSessionHas('success', fn ($m) => str_contains($m, 'PENTING'));
+
+        // Peringatan tidak hilang bersama notifikasi: tampil di order, tab Gudang, dan tugas dasbor.
+        $this->actingAs($this->admin)->get("/orders/{$o->id}")->assertInertia(fn ($p) => $p->where('shipment.cancel_pending', true));
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->has('cancelled.pending', 1)->where('cancelled.pending.0.number', $o->number));
+        $this->actingAs($this->owner)->get('/dashboard')->assertInertia(fn ($p) => $p->where('tasks', fn ($t) => collect($t)->contains(fn ($x) => str_contains($x['title'], 'dibatalkan di web Everpro') && $x['count'] === 1)));
+
+        // Setelah dicatat batal, peringatan hilang dan resi lama dibuang.
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/shipping/cancelled", ['reason' => 'sudah di web'])->assertSessionHasNoErrors();
+        $this->actingAs($this->gudang)->get('/warehouse')->assertInertia(fn ($p) => $p->has('cancelled.pending', 0));
+        $this->assertSame(0, DB::table('shipping_labels')->where('order_id', $o->id)->count());
+    }
+
     public function test_label_downloaded_marker_is_shown_and_reset_for_a_new_label()
     {
         Storage::fake('local');

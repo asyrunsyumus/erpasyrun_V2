@@ -61,6 +61,10 @@ class EverproCallbackController extends Controller
         if ($changes) {
             $shipment->forceFill($changes)->save();
         }
+        // Pengiriman yang dibatalkan: resi PDF-nya tidak berlaku lagi, jangan diambil/dipakai.
+        if ($shipping->voidLabelIfCancelled($shipment)) {
+            return response()->json(['ok' => true]);
+        }
         // Begitu nomor resi ada, resi PDF diambil otomatis supaya Tim Gudang bisa mencetaknya.
         if ($shipment->waybill_id && ! \Illuminate\Support\Facades\DB::table('shipping_labels')->where('order_id', $shipment->order_id)->exists()) {
             $shipping->attachLabel($shipment);

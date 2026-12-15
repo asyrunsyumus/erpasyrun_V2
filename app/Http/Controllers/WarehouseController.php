@@ -183,6 +183,14 @@ class WarehouseController extends Controller
                 'items' => ($cancelItems[$c->id] ?? collect())->map(fn ($i) => $i->title_latin.' ×'.$i->qty)->values(),
                 'resi' => isset($cancelShip[$c->id]) ? trim(strtoupper($cancelShip[$c->id]->courier_company).' '.($cancelShip[$c->id]->waybill_id ?? 'tanpa resi')) : null,
             ])->values(),
+            // Resi masih aktif di Everpro padahal pesanannya batal: jangan dipakai, dan harus dibatalkan di web Everpro.
+            'pending' => $ship->awaitingCourierCancel()->map(fn ($s) => [
+                'order_id' => $s->order_id,
+                'number' => $s->order->number,
+                'customer' => $s->order->customer->name,
+                'courier' => trim(strtoupper($s->courier_company).' '.$s->service_name),
+                'waybill_id' => $s->waybill_id,
+            ])->values(),
             'labels' => $voidedLabels->map(fn ($s) => [
                 'number' => $s->order->number,
                 'customer' => $s->order->customer->name,

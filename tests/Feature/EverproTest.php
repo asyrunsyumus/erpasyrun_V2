@@ -446,6 +446,13 @@ class EverproTest extends TestCase
         $this->postJson('/webhooks/everpro', ['awb_number' => 'AWB-777', 'client_order_no' => $o->number, 'tracking_code' => 'DELIVERED'], $h)->assertOk();
         $this->assertSame('DELIVERED', Shipment::first()->status);
 
+        // Callback CANCELED (dibatalkan di web Everpro): status batal, resi PDF lama dibuang dan tidak diambil lagi.
+        $this->postJson('/webhooks/everpro', ['awb_number' => 'AWB-777', 'client_order_no' => $o->number, 'tracking_code' => 'CANCELED'], $h)->assertOk();
+        $this->assertSame('CANCELED', Shipment::first()->status);
+        $this->assertSame(0, DB::table('shipping_labels')->count());
+        $this->postJson('/webhooks/everpro', ['awb_number' => 'AWB-777', 'client_order_no' => $o->number, 'tracking_code' => 'CANCELED'], $h)->assertOk();
+        $this->assertSame(0, DB::table('shipping_labels')->count());
+
         // Order yang tidak dikenal diabaikan tanpa error dan tanpa membuat data.
         $this->postJson('/webhooks/everpro', ['awb_number' => 'AWB-0', 'client_order_no' => 'ASY-0000-0000', 'tracking_code' => 'DELIVERED'], $h)->assertOk();
         $this->assertSame(1, Shipment::count());

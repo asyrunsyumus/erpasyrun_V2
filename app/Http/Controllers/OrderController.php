@@ -218,6 +218,8 @@ class OrderController extends Controller
                 'active' => $active,
                 'can_cancel' => $active && $driver->supportsCancel(),
                 // Everpro dibatalkan di webnya; ERP hanya mencatat setelahnya.
+                // Pesanan sudah batal tetapi order Everpro-nya masih hidup: harus dibatalkan di web Everpro.
+                'cancel_pending' => $active && ! $driver->supportsCancel() && $current === OrderStatus::Dibatalkan,
                 'can_mark_cancelled' => $active && ! $driver->supportsCancel() && ! in_array($current, [OrderStatus::Selesai], true),
                 'can_refresh' => $active && $driver->key() === 'everpro' && ! in_array($current, [OrderStatus::Selesai], true),
                 'type' => $shipment->shipment_type,
