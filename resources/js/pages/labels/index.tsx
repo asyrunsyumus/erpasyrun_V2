@@ -1,8 +1,10 @@
 import { Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
 import ErpLayout from '@/layouts/erp-layout';
+import { waLink } from '@/lib/phone';
 import { buildLabelsPdf, downloadBlob, labelJpeg } from '@/lib/resi';
+import { useWaybillSync } from '@/lib/waybill-sync';
 import { Head, Link, router } from '@inertiajs/react';
-import { Download } from 'lucide-react';
+import { Download, Send } from 'lucide-react';
 import { useState } from 'react';
 
 interface Label {
@@ -15,10 +17,19 @@ interface Label {
     is_pdf: boolean;
     at: string;
     downloaded: string | null;
+    service: string | null;
+    phone: string | null;
+    sent: string | null;
 }
-type Scope = 'siap' | 'hari' | 'minggu';
+type Scope = 'siap' | 'hari' | 'minggu' | 'kirim';
 
-export default function Labels({ labels, scope }: { labels: Label[]; scope: Scope }) {
+/** Pesan WhatsApp ke customer: nomor resi + kurir. Nomor dari data customer, dinormalkan oleh waLink. */
+function resiText(l: Label): string {
+    return `Assalamu'alaikum ${l.customer}, pesanan ${l.number} sudah dikirim via ${l.courier ?? 'kurir'}${l.service ? ' ' + l.service : ''}. Nomor resi: ${l.waybill_id}. Jazakumullahu khairan.`;
+}
+
+export default function Labels({ labels, scope, canSend, waiting }: { labels: Label[]; scope: Scope; canSend: boolean; waiting: number }) {
+    useWaybillSync(waiting > 0);
     // Resi yang sudah pernah diunduh tidak ikut terpilih otomatis, supaya tidak tercetak dobel.
     const fresh = () => new Set(labels.filter((l) => !l.downloaded).map((l) => l.id));
     const [sel, setSel] = useState<Set<number>>(fresh);
@@ -70,6 +81,7 @@ export default function Labels({ labels, scope }: { labels: Label[]; scope: Scop
                         { value: 'siap', label: 'Siap packing' },
                         { value: 'hari', label: 'Hari ini' },
                         { value: 'minggu', label: '7 hari terakhir' },
+                        ...(canSend ? [{ value: 'kirim' as const, label: 'Belum dikirim ke customer' }] : []),
                     ]}
                     onChange={changeScope}
                 />
@@ -111,6 +123,22 @@ export default function Labels({ labels, scope }: { labels: Label[]; scope: Scop
                                             {l.waybill_id && <span className="num"> · {l.waybill_id}</span>}
                                         </span>
                                     </span>
+                                    {canSend && l.waybill_id && (
+                                        <span className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                            {l.sent && <span className="bg-ok-soft text-ok rounded-full px-2.5 py-0.5 text-[12px] font-medium" title={`Terkirim ${l.sent}`}>Terkirim</span>}
+                                            {waLink(l.phone) && (
+                                                <a
+                                                    href={`${waLink(l.phone)}?text=${encodeURIComponent(resiText(l))}`}
+                                                    target="_blank"
+                                                    rel="noopener"
+                                                    onClick={() => router.post('/labels/sent', { order_ids: [l.id] }, { preserveScroll: true, preserveState: true })}
+                                                    className="border-line hover:border-ink-3 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium"
+                                                >
+                                                    <Send className="size-3.5" /> {l.sent ? 'Kirim lagi' : 'Kirim ke customer'}
+                                                </a>
+                                            )}
+                                        </span>
+                                    )}
                                     {l.downloaded && (
                                         <span className="bg-warn-soft text-warn shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium" title={`Diunduh ${l.downloaded}`}>
                                             Sudah diunduh

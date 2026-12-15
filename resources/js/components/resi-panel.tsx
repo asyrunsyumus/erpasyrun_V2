@@ -2,6 +2,7 @@ import { Btn } from '@/components/erp';
 import { rupiah } from '@/lib/format';
 import { waLink } from '@/lib/phone';
 import { downloadBlob, forgetLabel, labelJpeg, shareLabel } from '@/lib/resi';
+import { useWaybillSync } from '@/lib/waybill-sync';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { Download, RefreshCw, Send, Truck, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -52,7 +53,7 @@ export function WaybillEntry({ action, reference, current }: { action: string; r
             <p className="text-ink-3 text-[12.5px]">
                 {current
                     ? 'Salah nomor? Tempel nomor resi yang benar dari web Everpro. Nomornya diperiksa dulu ke Everpro sebelum disimpan.'
-                    : `Order di Everpro dibayar manual di web Everpro (tombol Bayar${reference ? `, cari ${reference}` : ''}), lalu tekan Ambil resi. Bila nomor resi tidak ikut masuk, tempel di sini:`}
+                    : `Order di Everpro dibayar manual di web Everpro (tombol Bayar${reference ? `, cari ${reference}` : ''}), lalu tunggu: resi masuk sendiri (dicek tiap ±45 detik selama halaman ini terbuka; boleh juga tekan Ambil resi). Bila nomor resi tetap tidak masuk, tempel di sini:`}
             </p>
             <div className="flex gap-2">
                 <input className="border-input num h-9 min-w-0 flex-1 rounded-[10px] border px-3 text-sm" value={f.data.waybill} onChange={(e) => f.setData('waybill', e.target.value)} placeholder="Nomor resi dari Everpro" />
@@ -124,6 +125,8 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
     const [busy, setBusy] = useState(false);
     const [cancelling, setCancelling] = useState(false);
     const [reason, setReason] = useState('');
+    // Order Everpro belum punya resi (belum dibayar di web Everpro): cek otomatis sampai resinya keluar.
+    useWaybillSync(!!shipment && shipment.active && shipment.can_refresh && !shipment.waybill_id);
 
     // Resi diubah jadi JPG di perangkat ini (pdf.js baru dimuat saat dibutuhkan).
     const sig = label ? `${label.name}|${label.at}` : '';
@@ -157,6 +160,7 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
         const viaShare = await shareLabel(img.blob, `resi-${orderNumber}.jpg`, text);
         const wa = waLink(buyer.phone);
         if (!viaShare && wa) window.open(`${wa}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+        router.post('/labels/sent', { order_ids: [orderId] }, { preserveScroll: true, preserveState: true });
     };
     const refresh = () => {
         setBusy(true);

@@ -157,6 +157,8 @@ Route::middleware(['auth'])->group(function () {
 
     // ---------- Cetak resi massal (satu PDF 15 × 10 cm) ----------
     Route::get('labels', [LabelController::class, 'index'])->middleware(Navigation::roles('labels'))->name('labels.index');
+    Route::post('labels/sync', [LabelController::class, 'sync'])->middleware([Navigation::roles('labels'), 'throttle:30,1'])->name('labels.sync');
+    Route::post('labels/sent', [LabelController::class, 'sent'])->middleware([Navigation::roles('labels'), 'throttle:60,1'])->name('labels.sent');
     Route::post('labels/downloaded', [LabelController::class, 'downloaded'])->middleware([Navigation::roles('labels'), 'throttle:60,1'])->name('labels.downloaded');
 
     // ---------- Stok Ready: lihat (Owner, Admin, Gudang); lapor selisih (Gudang, Owner); putuskan (Owner) ----------

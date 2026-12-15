@@ -1,6 +1,7 @@
 import { BookCourier, BulkBook } from '@/components/book-courier';
 import { Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
 import { WaybillEntry } from '@/components/resi-panel';
+import { useWaybillSync } from '@/lib/waybill-sync';
 import ErpLayout from '@/layouts/erp-layout';
 import { Head, router, usePage } from '@inertiajs/react';
 import { BookOpen, Check, Package, Plane, Printer, Truck, User } from 'lucide-react';
@@ -102,6 +103,8 @@ export default function Warehouse({ inbound, arrivals, groups, packCount, bookab
     const { errors } = usePage().props as unknown as { errors: Record<string, string> };
     const [tab, setTab] = useState<'terima' | 'indo' | 'packing' | 'batal'>(inbound.length === 0 && packCount > 0 ? 'packing' : 'terima');
     const [busy, setBusy] = useState<string | null>(null);
+    // Order Everpro yang menunggu resi (belum dibayar di web Everpro): dicek otomatis, tanpa tombol "Ambil resi".
+    useWaybillSync(groups.some((g) => g.orders.some((o) => o.shipment && o.shipment.can_refresh && !o.shipment.waybill_id)));
 
     // Kiriman dikelompokkan per jadwal bagasi (satu jadwal = satu rombongan).
     const bySchedule = useMemo(() => {

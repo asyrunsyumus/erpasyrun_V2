@@ -70,6 +70,19 @@ class DashboardController extends Controller
         }
 
         if (in_array($role, [Role::Owner, Role::Admin], true)) {
+            $tasks[] = [
+                'count' => DB::table('shipping_labels as l')->join('orders as o', 'o.id', '=', 'l.order_id')
+                    ->join('shipments as s', fn ($j) => $j->on('s.order_id', '=', 'o.id')->whereRaw('s.id = (select max(id) from shipments where order_id = o.id)'))
+                    ->whereNull('o.deleted_at')->whereNull('l.sent_at')->whereNotNull('s.waybill_id')
+                    ->whereNotIn('o.status', ['dibatalkan', 'menunggu_pembatalan'])->where('l.updated_at', '>=', now()->subDays(14))->count(),
+                'title' => 'Resi siap dikirim ke customer',
+                'detail' => 'Satu klik kirim lewat WhatsApp',
+                'action' => 'Kirim resi',
+                'href' => '/labels?scope=kirim',
+            ];
+        }
+
+        if (in_array($role, [Role::Owner, Role::Admin], true)) {
             $stuck = app(\App\Services\ShippingService::class)->awaitingCourierCancel();
             $tasks[] = [
                 'count' => $stuck->count(),

@@ -255,7 +255,7 @@ class ShippingService
         Storage::disk('local')->put($path, $pdf);
         $existing = DB::table('shipping_labels')->where('order_id', $shipment->order_id)->first();
         // Resi baru belum pernah diunduh (penanda "sudah diunduh" ikut dihapus).
-        $row = ['file_path' => $path, 'original_name' => 'resi-'.$shipment->waybill_id.'.pdf', 'uploaded_by' => $by?->id ?? $shipment->created_by, 'updated_at' => now(), 'downloaded_at' => null, 'downloaded_by' => null];
+        $row = ['file_path' => $path, 'original_name' => 'resi-'.$shipment->waybill_id.'.pdf', 'uploaded_by' => $by?->id ?? $shipment->created_by, 'updated_at' => now(), 'downloaded_at' => null, 'downloaded_by' => null, 'sent_at' => null, 'sent_by' => null];
         if ($existing) {
             Storage::disk('local')->delete($existing->file_path);
             DB::table('shipping_labels')->where('id', $existing->id)->update($row);
@@ -264,6 +264,43 @@ class ShippingService
         }
 
         return true;
+    }
+
+    /** Pengiriman Everpro yang menunggu resi (biasanya belum dibayar di web Everpro). */
+    public function waitingForWaybill(): \Illuminate\Support\Collection
+    {
+        return Shipment::with('order')->where('provider', 'everpro')->whereNull('waybill_id')
+            ->whereNotIn('status', self::CANCELED)->where('created_at', '>=', now()->subDays(5))
+            ->whereHas('order', fn ($q) => $q->whereNotIn('status', [OrderStatus::Dibatalkan->value, OrderStatus::MenungguPembatalan->value, OrderStatus::Selesai->value]))
+            ->oldest('id')->limit(12)->get();
+    }
+
+    /**
+     * Cek otomatis (dipanggil berkala dari halaman yang terbuka): pengiriman yang sudah dibayar di Everpro
+     * langsung mendapat nomor resi + PDF tanpa menekan "Ambil resi". Mengembalikan jumlah yang baru dapat resi.
+     */
+    public function syncWaybills(User $user): int
+    {
+        $lock = \Illuminate\Support\Facades\Cache::lock('everpro-sync-waybills', 40);
+        if (! $lock->get()) {
+            return 0; // pengecekan lain sedang berjalan
+        }
+        $got = 0;
+        try {
+            foreach ($this->waitingForWaybill() as $s) {
+                try {
+                    if ($this->refresh($s->order, $user)->waybill_id) {
+                        $got++;
+                    }
+                } catch (\Throwable) {
+                    // belum dibayar / belum terbit: dicoba lagi pada putaran berikutnya
+                }
+            }
+        } finally {
+            $lock->release();
+        }
+
+        return $got;
     }
 
     /** Tombol "Ambil resi / Perbarui status". */

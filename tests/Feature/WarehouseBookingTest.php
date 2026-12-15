@@ -387,6 +387,31 @@ class WarehouseBookingTest extends TestCase
         $this->assertSame(0, DB::table('shipping_labels')->where('order_id', $o->id)->count());
     }
 
+    public function test_waybill_arrives_automatically_after_payment_and_is_queued_for_sending_to_the_customer()
+    {
+        Storage::fake('local');
+        $this->fakeApi(150000, [[], ['awb_number' => 'AWB-555']]);
+        $o = $this->readyOrder();
+        $this->actingAs($this->gudang)->post("/warehouse/orders/{$o->id}/book", ['mode' => 'drop'])->assertSessionHasNoErrors();
+        $this->assertNull(Shipment::first()->waybill_id);
+        $this->actingAs($this->admin)->get('/labels')->assertInertia(fn ($p) => $p->where('waiting', 1));
+
+        // Halaman yang terbuka memanggil cek otomatis; setelah dibayar di Everpro resi masuk sendiri.
+        $this->actingAs($this->gudang)->postJson('/labels/sync')->assertOk()->assertJsonPath('got', 1)->assertJsonPath('waiting', 0);
+        $this->assertSame('AWB-555', Shipment::first()->waybill_id);
+        $this->assertTrue(DB::table('shipping_labels')->where('order_id', $o->id)->exists());
+        $this->actingAs($this->gudang)->postJson('/labels/sync')->assertOk()->assertJsonPath('got', 0);
+
+        // Antrean "belum dikirim ke customer": hanya Owner/Admin, lengkap dengan nomor WhatsApp.
+        $this->actingAs($this->admin)->get('/labels?scope=kirim')->assertInertia(fn ($p) => $p->where('scope', 'kirim')->has('labels', 1)->where('labels.0.waybill_id', 'AWB-555')->where('labels.0.sent', null)->where('labels.0.phone', fn ($v) => ! empty($v)));
+        $this->actingAs($this->gudang)->get('/labels?scope=kirim')->assertInertia(fn ($p) => $p->where('scope', 'siap')->where('labels.0.phone', null));
+        $this->actingAs($this->owner)->get('/dashboard')->assertInertia(fn ($p) => $p->where('tasks', fn ($t) => collect($t)->contains(fn ($x) => $x['title'] === 'Resi siap dikirim ke customer' && $x['count'] === 1)));
+
+        $this->actingAs($this->gudang)->post('/labels/sent', ['order_ids' => [$o->id]])->assertForbidden();
+        $this->actingAs($this->admin)->post('/labels/sent', ['order_ids' => [$o->id]])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->get('/labels?scope=kirim')->assertInertia(fn ($p) => $p->has('labels', 0));
+    }
+
     public function test_label_downloaded_marker_is_shown_and_reset_for_a_new_label()
     {
         Storage::fake('local');
