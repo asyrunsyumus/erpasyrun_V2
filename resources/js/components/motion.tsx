@@ -150,12 +150,12 @@ export function BarChart({
                             </div>
                             {on && m > 0.5 && (
                                 <div
-                                    className="bg-ink num pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 rounded-md px-2 py-1 text-[11.5px] whitespace-nowrap text-white shadow-md"
+                                    className="bg-ink num pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 rounded-md px-2 py-1 text-[12px] whitespace-nowrap text-white shadow-md"
                                     style={{ bottom: barH + (showValues ? 26 : 8) }}
                                 >
                                     <b className="font-semibold">{d.label}</b>: {format(d.value)}
                                     {d.overlay !== undefined && overlayLabel && (
-                                        <span className="block text-[#cbe1ea]">
+                                        <span className="block text-white/80">
                                             {overlayLabel} {format(d.overlay)}
                                         </span>
                                     )}
@@ -167,7 +167,7 @@ export function BarChart({
             </div>
             <div className="mt-2 flex gap-[3px] sm:gap-2">
                 {view.map((d, i) => (
-                    <span key={i} className={'num flex-1 text-center text-[11.5px] ' + (hover === i ? 'text-ink font-semibold' : 'text-ink-2')}>
+                    <span key={i} className={'num flex-1 text-center text-[12px] ' + (hover === i ? 'text-ink font-semibold' : 'text-ink-2')}>
                         {i % labelEvery === 0 || i === n - 1 ? d.label : ''}
                     </span>
                 ))}

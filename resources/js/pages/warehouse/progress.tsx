@@ -38,7 +38,7 @@ function Kpi({ label, value, hint }: { label: string; value: number; hint?: stri
         <div className="card">
             <p className="text-ink-3 text-[13px]">{label}</p>
             <p className="font-display num mt-1 text-3xl font-semibold">{value}</p>
-            {hint && <p className="text-ink-3 mt-1 text-[12.5px]">{hint}</p>}
+            {hint && <p className="text-ink-3 mt-1 text-[13px]">{hint}</p>}
         </div>
     );
 }
@@ -85,7 +85,7 @@ export default function WarehouseProgress({
                                         </span>
                                         <div className="min-w-0 flex-1">
                                             <b className="block text-sm font-semibold">Bagasi {s.schedule}</b>
-                                            {s.carrier && <span className="text-ink-3 text-[12.5px]">{s.carrier}</span>}
+                                            {s.carrier && <span className="text-ink-3 text-[13px]">{s.carrier}</span>}
                                         </div>
                                         <span className="num text-ink-2 text-[13px]">
                                             {s.received}/{s.total}
@@ -117,7 +117,7 @@ export default function WarehouseProgress({
                                         <Bar done={o.checked} total={o.total} />
                                         {o.checked === o.total && <Check className="text-ok size-4 shrink-0" />}
                                     </div>
-                                    {!o.has_label && <p className="text-warn mt-2 text-[12.5px]">Resi belum diunggah Admin</p>}
+                                    {!o.has_label && <p className="text-warn mt-2 text-[13px]">Resi belum diunggah Admin</p>}
                                 </li>
                             ))}
                         </ul>

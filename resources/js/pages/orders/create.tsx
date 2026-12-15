@@ -169,12 +169,12 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                 <div className="grid content-start gap-4">
                     {/* 1. Pembeli */}
                     <section className="card">
-                        <h3 className="mb-3 text-base font-semibold">1. Pembeli</h3>
+                        <h2 className="mb-3 text-base font-semibold">1. Pembeli</h2>
                         {customer ? (
                             <div className="border-line flex items-center gap-3 rounded-xl border p-3">
                                 <div className="flex-1">
                                     <b className="font-medium">{customer.name}</b>{' '}
-                                    <span className={'ml-1 rounded-full px-2 py-0.5 text-[12.5px] font-medium ' + (customer.type === 'reseller' ? 'bg-gold-soft text-gold-ink' : 'bg-soft text-ink-2')}>
+                                    <span className={'ml-1 rounded-full px-2 py-0.5 text-[13px] font-medium ' + (customer.type === 'reseller' ? 'bg-gold-soft text-gold-ink' : 'bg-soft text-ink-2')}>
                                         {customer.type === 'reseller' ? 'Reseller' : 'Reguler'}
                                     </span>
                                     <small className="text-ink-3 block text-[13px]">{[customer.code, customer.city, customer.phone].filter(Boolean).join(' · ')}</small>
@@ -204,7 +204,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                     render={(c) => (
                                         <>
                                             <span className="font-medium">{c.name}</span> <span className="text-ink-3 text-[13px]">· {c.type === 'reseller' ? 'Reseller' : 'Reguler'}</span>
-                                            <small className="text-ink-3 block text-[12.5px]">{[c.code, c.city, c.phone].filter(Boolean).join(' · ')}</small>
+                                            <small className="text-ink-3 block text-[13px]">{[c.code, c.city, c.phone].filter(Boolean).join(' · ')}</small>
                                         </>
                                     )}
                                 />
@@ -222,7 +222,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
 
                     {/* 2. Kitab */}
                     <section className={'card ' + (customer ? '' : 'pointer-events-none opacity-50')}>
-                        <h3 className="mb-3 text-base font-semibold">2. Kitab yang dipesan</h3>
+                        <h2 className="mb-3 text-base font-semibold">2. Kitab yang dipesan</h2>
                         {customer && (
                             <Picker<ProductOpt>
                                 placeholder="Ketik judul kitab (Latin atau Arab)…"
@@ -240,7 +240,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                         )}
                                         <div className="min-w-0 flex-1">
                                             {p.title_ar && <span className="ar block text-left">{p.title_ar}</span>}
-                                            <span className="text-[13.5px]">{p.title_latin}</span>
+                                            <span className="text-[14px]">{p.title_latin}</span>
                                         </div>
                                         <div className="num text-right text-[13px]">
                                             <div className={p.price > 0 ? 'font-medium' : 'text-warn'}>{p.price > 0 ? rupiah(p.price) : 'harga belum diisi'}</div>
@@ -269,7 +269,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                         <div key={l.id} className="border-line num flex flex-wrap items-center gap-3 rounded-xl border p-3">
                                             <div className="min-w-[180px] flex-1">
                                                 {l.title_ar && <span className="ar block text-left">{l.title_ar}</span>}
-                                                <span className="text-[13.5px]">{l.title_latin}</span>
+                                                <span className="text-[14px]">{l.title_latin}</span>
                                                 <div className="mt-1 flex flex-wrap gap-1.5 text-[12px]">
                                                     {take > 0 && <span className="bg-ok-soft text-ok rounded-md px-2 py-0.5">{take} dari gudang</span>}
                                                     {buy > 0 && <span className="bg-gold-soft text-gold-ink rounded-md px-2 py-0.5">{buy} dibeli di Mesir</span>}
@@ -307,7 +307,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                                                 </button>
                                             </div>
                                             <div className="w-40 text-right">
-                                                <div className="text-ink-3 mb-1 flex items-center justify-end gap-1 text-[12.5px]">
+                                                <div className="text-ink-3 mb-1 flex items-center justify-end gap-1 text-[13px]">
                                                     <span>@</span>
                                                     <div className="w-28">
                                                         <MoneyInput value={l.price || ''} onChange={(v) => setPrice(l.id, v === '' ? 0 : v)} />
@@ -331,7 +331,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
 
                     {/* 3. Pembayaran: order selalu belum bayar sampai dikonfirmasi lunas */}
                     <section className={'card ' + (lines.length ? '' : 'pointer-events-none opacity-50')}>
-                        <h3 className="mb-3 text-base font-semibold">3. Pembayaran</h3>
+                        <h2 className="mb-3 text-base font-semibold">3. Pembayaran</h2>
                         <p className="bg-soft text-ink-2 rounded-xl p-3 text-sm">Order berstatus belum bayar. Kitab dari gudang langsung ditahan; belanja Mesir dimulai setelah Anda menandai lunas di halaman order, usai invoice dikirim.</p>
                     </section>
 
@@ -353,7 +353,7 @@ export default function CreateOrder({ shipping_enabled = false, shipping_provide
                 {/* Ringkasan */}
                 <aside className="grid content-start gap-4 xl:sticky xl:top-6 xl:self-start">
                     <section className="card num">
-                        <h3 className="mb-3 text-base font-semibold">Ringkasan tagihan</h3>
+                        <h2 className="mb-3 text-base font-semibold">Ringkasan tagihan</h2>
                         <div className="text-ink-2 flex justify-between py-1.5">
                             <span>Subtotal ({lines.reduce((s, l) => s + l.qty, 0)} kitab)</span>
                             <b className="text-ink font-medium">{rupiah(subtotal)}</b>

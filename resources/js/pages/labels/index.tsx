@@ -1,4 +1,4 @@
-import { Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
+import { Badge, Btn, ErrorBanner, PageHeader, Segmented } from '@/components/erp';
 import ErpLayout from '@/layouts/erp-layout';
 import { waLink } from '@/lib/phone';
 import { buildLabelsPdf, downloadBlob, labelJpeg } from '@/lib/resi';
@@ -39,7 +39,8 @@ export default function Labels({ labels, scope, canSend, waiting }: { labels: La
     const toggle = (id: number) =>
         setSel((s) => {
             const n = new Set(s);
-            n.has(id) ? n.delete(id) : n.add(id);
+            if (n.has(id)) n.delete(id);
+            else n.add(id);
             return n;
         });
     const allOn = labels.length > 0 && labels.every((l) => sel.has(l.id));
@@ -69,30 +70,79 @@ export default function Labels({ labels, scope, canSend, waiting }: { labels: La
         }
     };
 
+    const sending = scope === 'kirim';
+
     return (
         <ErpLayout>
             <Head title="Cetak Resi" />
-            <PageHeader title="Cetak Resi" subtitle="Pilih resi lalu unduh sekaligus sebagai satu PDF. Setiap resi satu halaman berdiri (portrait), lebar 10 cm × tinggi 15 cm. Resi yang sudah pernah diunduh diberi tanda." />
+            <PageHeader title="Resi" subtitle={sending ? 'Kirim nomor resi ke customer lewat WhatsApp, satu per satu.' : 'Pilih resi lalu unduh sekaligus sebagai satu PDF.'} />
 
-            <div className="mb-4 overflow-x-auto">
+            <div className="mb-3 overflow-x-auto">
                 <Segmented
-                    value={scope}
-                    options={[
-                        { value: 'siap', label: 'Siap packing' },
-                        { value: 'hari', label: 'Hari ini' },
-                        { value: 'minggu', label: '7 hari terakhir' },
-                        ...(canSend ? [{ value: 'kirim' as const, label: 'Belum dikirim ke customer' }] : []),
-                    ]}
-                    onChange={changeScope}
+                    value={sending ? 'kirim' : 'cetak'}
+                    options={[{ value: 'cetak', label: 'Cetak resi' }, ...(canSend ? [{ value: 'kirim', label: 'Kirim ke customer' }] : [])]}
+                    onChange={(v) => changeScope(v === 'kirim' ? 'kirim' : 'siap')}
                 />
             </div>
+            {!sending && (
+                <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    {(
+                        [
+                            ['siap', 'Siap packing'],
+                            ['hari', 'Hari ini'],
+                            ['minggu', '7 hari terakhir'],
+                        ] as [Scope, string][]
+                    ).map(([v, label]) => (
+                        <button key={v} type="button" onClick={() => changeScope(v)} className={'text-sm font-medium ' + (scope === v ? 'text-brand underline underline-offset-4' : 'text-ink-3 hover:text-ink-2')}>
+                            {label}
+                        </button>
+                    ))}
+                    <span className="text-ink-3 ml-auto text-[13px]">Ukuran resi 10 × 15 cm, satu halaman per resi.</span>
+                </div>
+            )}
             <ErrorBanner message={err} />
 
             {labels.length === 0 ? (
                 <div className="card py-14 text-center">
-                    <p className="font-medium">Belum ada resi di pilihan ini.</p>
-                    <p className="text-ink-3 mt-1 text-sm">Resi muncul otomatis setelah Tim Gudang membooking kurir.</p>
+                    <p className="font-medium">{sending ? 'Semua resi sudah dikirim ke customer.' : 'Belum ada resi di pilihan ini.'}</p>
+                    <p className="text-ink-3 mt-1 text-sm">{sending ? 'Resi baru muncul di sini begitu nomornya keluar.' : 'Resi muncul otomatis setelah Tim Gudang membooking kurir.'}</p>
                 </div>
+            ) : sending ? (
+                <section className="card">
+                    <ul className="grid gap-1.5">
+                        {labels.map((l) => (
+                            <li key={l.id} className="border-line flex flex-wrap items-center gap-3 rounded-xl border p-2.5">
+                                <span className="min-w-0 flex-1">
+                                    <Link href={`/orders/${l.id}`} className="num text-sm font-medium">
+                                        {l.number}
+                                    </Link>
+                                    <span className="text-ink-3 block truncate text-[13px]">
+                                        {l.customer} · {l.courier ?? 'resi manual'}
+                                        {l.waybill_id && <span className="num"> · {l.waybill_id}</span>}
+                                    </span>
+                                </span>
+                                {l.sent && (
+                                    <Badge tone="ok" title={`Terkirim ${l.sent}`}>
+                                        Terkirim
+                                    </Badge>
+                                )}
+                                {waLink(l.phone) ? (
+                                    <a
+                                        href={`${waLink(l.phone)}?text=${encodeURIComponent(resiText(l))}`}
+                                        target="_blank"
+                                        rel="noopener"
+                                        onClick={() => router.post('/labels/sent', { order_ids: [l.id] }, { preserveScroll: true, preserveState: true })}
+                                        className={'inline-flex h-[34px] items-center gap-1.5 rounded-[10px] px-3 text-sm font-medium ' + (l.sent ? 'border-line hover:border-ink-3 border' : 'bg-brand text-white hover:opacity-95')}
+                                    >
+                                        <Send className="size-4" /> {l.sent ? 'Kirim lagi' : 'Kirim ke customer'}
+                                    </a>
+                                ) : (
+                                    <Badge tone="warn">Nomor WhatsApp kosong</Badge>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </section>
             ) : (
                 <section className="card">
                     <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -118,33 +168,17 @@ export default function Labels({ labels, scope, canSend, waiting }: { labels: La
                                         <Link href={`/orders/${l.id}`} className="num text-sm font-medium" onClick={(e) => e.stopPropagation()}>
                                             {l.number}
                                         </Link>
-                                        <span className="text-ink-3 block truncate text-[12.5px]">
+                                        <span className="text-ink-3 block truncate text-[13px]">
                                             {l.customer} · {l.courier ?? 'resi manual'}
                                             {l.waybill_id && <span className="num"> · {l.waybill_id}</span>}
                                         </span>
                                     </span>
-                                    {canSend && l.waybill_id && (
-                                        <span className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                                            {l.sent && <span className="bg-ok-soft text-ok rounded-full px-2.5 py-0.5 text-[12px] font-medium" title={`Terkirim ${l.sent}`}>Terkirim</span>}
-                                            {waLink(l.phone) && (
-                                                <a
-                                                    href={`${waLink(l.phone)}?text=${encodeURIComponent(resiText(l))}`}
-                                                    target="_blank"
-                                                    rel="noopener"
-                                                    onClick={() => router.post('/labels/sent', { order_ids: [l.id] }, { preserveScroll: true, preserveState: true })}
-                                                    className="border-line hover:border-ink-3 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium"
-                                                >
-                                                    <Send className="size-3.5" /> {l.sent ? 'Kirim lagi' : 'Kirim ke customer'}
-                                                </a>
-                                            )}
-                                        </span>
-                                    )}
                                     {l.downloaded && (
-                                        <span className="bg-warn-soft text-warn shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium" title={`Diunduh ${l.downloaded}`}>
+                                        <Badge tone="neutral" title={`Diunduh ${l.downloaded}`}>
                                             Sudah diunduh
-                                        </span>
+                                        </Badge>
                                     )}
-                                    <span className="text-ink-3 text-right text-[12.5px]">
+                                    <span className="text-ink-3 text-right text-[13px]">
                                         {l.status}
                                         <span className="block">{l.at}</span>
                                     </span>
@@ -152,7 +186,7 @@ export default function Labels({ labels, scope, canSend, waiting }: { labels: La
                             </li>
                         ))}
                     </ul>
-                    <p className="text-ink-3 mt-3 text-[12.5px]">Gambar resi disiapkan di perangkat ini, jadi pemrosesan puluhan resi bisa memakan beberapa detik.</p>
+                    <p className="text-ink-3 mt-3 text-[13px]">Gambar resi disiapkan di perangkat ini, jadi pemrosesan puluhan resi bisa memakan beberapa detik.</p>
                 </section>
             )}
         </ErpLayout>

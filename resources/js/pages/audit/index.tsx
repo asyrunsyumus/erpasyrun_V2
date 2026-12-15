@@ -26,7 +26,7 @@ function Diff({ before, after }: { before: Record<string, unknown> | null; after
     if (keys.length === 0) return null;
     const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
     return (
-        <div className="bg-soft num mt-2 grid gap-0.5 rounded-lg p-2.5 text-[12.5px]">
+        <div className="bg-soft num mt-2 grid gap-0.5 rounded-lg p-2.5 text-[13px]">
             {keys.map((k) => (
                 <div key={k} className="flex flex-wrap gap-2">
                     <span className="text-ink-3 min-w-28">{k}</span>
@@ -69,8 +69,8 @@ export default function Audit({ items, actions, users, filters }: Props) {
                         <div className="flex flex-wrap items-baseline gap-x-3">
                             <span className="font-medium">{r.label}</span>
                             <span className="text-ink-2 text-sm">oleh {r.user}</span>
-                            {r.subject && <span className="text-ink-3 text-[12.5px]">{r.subject}</span>}
-                            <span className="text-ink-3 num ml-auto text-[12.5px]">{r.at}</span>
+                            {r.subject && <span className="text-ink-3 text-[13px]">{r.subject}</span>}
+                            <span className="text-ink-3 num ml-auto text-[13px]">{r.at}</span>
                         </div>
                         {open === r.id && (
                             <>

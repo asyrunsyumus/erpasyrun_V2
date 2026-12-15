@@ -77,7 +77,7 @@ export function OrderQuote({ customerId, lines, onPick, onReset, provider }: { c
     return (
         <section className={'card ' + (customerId && lines.length ? '' : 'pointer-events-none opacity-50')}>
             <div className="mb-3 flex items-center gap-2">
-                <h3 className="flex-1 text-base font-semibold">4. Ongkir ({provider})</h3>
+                <h2 className="flex-1 text-base font-semibold">4. Ongkir ({provider})</h2>
                 <Btn type="button" size="sm" onClick={load} disabled={loading || !customerId || lines.length === 0}>
                     <Truck className="size-4" /> {loading ? 'Mengecek…' : rates ? 'Cek ulang' : 'Cek ongkir'}
                 </Btn>
@@ -99,7 +99,7 @@ export function OrderQuote({ customerId, lines, onPick, onReset, provider }: { c
                                             <b className="block text-sm font-medium">
                                                 {r.courier_name} {r.service_name}
                                             </b>
-                                            <small className="text-ink-3 text-[12.5px]">{r.duration}</small>
+                                            <small className="text-ink-3 text-[13px]">{r.duration}</small>
                                         </span>
                                         <b className="num font-semibold">{rupiah(r.price)}</b>
                                     </label>

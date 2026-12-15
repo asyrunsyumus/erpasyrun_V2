@@ -1,4 +1,4 @@
-import { Btn } from '@/components/erp';
+import { Badge, Btn } from '@/components/erp';
 import { rupiah } from '@/lib/format';
 import { waLink } from '@/lib/phone';
 import { downloadBlob, forgetLabel, labelJpeg, shareLabel } from '@/lib/resi';
@@ -50,7 +50,7 @@ export function WaybillEntry({ action, reference, current }: { action: string; r
                 f.post(action, { preserveScroll: true, onSuccess: () => { f.reset(); if (current) setOpen(false); } });
             }}
         >
-            <p className="text-ink-3 text-[12.5px]">
+            <p className="text-ink-3 text-[13px]">
                 {current
                     ? 'Salah nomor? Tempel nomor resi yang benar dari web Everpro. Nomornya diperiksa dulu ke Everpro sebelum disimpan.'
                     : `Order di Everpro dibayar manual di web Everpro (tombol Bayar${reference ? `, cari ${reference}` : ''}), lalu tunggu: resi masuk sendiri (dicek tiap ±45 detik selama halaman ini terbuka; boleh juga tekan Ambil resi). Bila nomor resi tetap tidak masuk, tempel di sini:`}
@@ -172,22 +172,29 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
         router.post(shipment?.can_cancel ? `/orders/${orderId}/shipping/cancel` : `/orders/${orderId}/shipping/cancelled`, { reason }, { preserveScroll: true, onFinish: () => setBusy(false), onSuccess: () => { setCancelling(false); setReason(''); } });
     };
 
+    const hasWaybill = !!shipment?.waybill_id;
+    const live = !!shipment?.active;
+    const canTools = live && !!shipment && (shipment.can_refresh || shipment.can_cancel || shipment.can_mark_cancelled);
+    const needsInput = live && !!shipment?.can_refresh && !hasWaybill;
+    const hasMore = canTools || canUpload || !!label;
+    // Menu "Pengaturan resi" terlipat; terbuka sendiri saat ada yang perlu diisi atau gagal.
+    const moreOpen = needsInput || cancelling || !!errors.shipping || !!upload.errors.file;
+
     return (
         <section className="card">
             <div className="mb-3 flex items-center gap-2">
-                <h3 className="flex-1 text-base font-semibold">Resi pengiriman</h3>
-                {shipment?.is_test && <span className="bg-warn-soft text-warn rounded-full px-2.5 py-0.5 text-[12px] font-medium">Mode uji coba</span>}
-                {label ? <span className="text-ok text-[13px] font-medium">Sudah ada</span> : <span className="text-warn text-[13px] font-medium">Belum ada</span>}
+                <h2 className="flex-1 text-base font-semibold">Resi pengiriman</h2>
+                {shipment?.is_test && <Badge tone="warn">Mode uji coba</Badge>}
             </div>
 
             {shipment?.cancel_pending && (
-                <div className="bg-bad-soft text-bad mb-3 rounded-xl px-3 py-2.5 text-[13.5px]">
-                    <b className="font-semibold">Pesanan ini dibatalkan, tapi order {shipment.provider}-nya masih aktif.</b> Batalkan di web {shipment.provider} (cari {orderNumber}) supaya ongkir tidak terbuang, lalu tekan “Perbarui status” atau “Pengiriman dibatalkan?”. Jangan tempel resi ini di paket.
+                <div className="bg-bad-soft text-bad mb-3 rounded-xl px-3 py-2.5 text-[14px]">
+                    <b className="font-semibold">Pesanan ini dibatalkan, tapi order {shipment.provider}-nya masih aktif.</b> Batalkan di web {shipment.provider} (cari {orderNumber}) supaya ongkir tidak terbuang, lalu tekan “Perbarui status” atau “Pengiriman dibatalkan?” di Pengaturan resi. Jangan tempel resi ini di paket.
                 </div>
             )}
 
             {shipment ? (
-                <div className={'mb-3 grid gap-1.5 text-sm ' + (shipment.active ? '' : 'opacity-60')}>
+                <div className={'mb-3 ' + (live ? '' : 'opacity-60')}>
                     <div className="flex items-center gap-2.5">
                         <span className="bg-brand-soft text-brand grid size-9 place-items-center rounded-lg">
                             <Truck className="size-[18px]" />
@@ -196,72 +203,44 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
                             <p className="font-medium">
                                 {shipment.courier} {shipment.service}
                             </p>
-                            <p className="text-ink-3 text-[12.5px]">
+                            <p className="text-ink-3 text-[13px]">
                                 {SHIPMENT_STATUS[shipment.status] ?? shipment.status}
                                 {shipment.type === 'pickup' ? ` · dijemput${shipment.pickup_at ? ' ' + shipment.pickup_at : ''}` : shipment.type === 'drop' ? ' · diantar ke agen' : ''}
                             </p>
                         </div>
                         <b className="num font-semibold">{rupiah(shipment.price)}</b>
                     </div>
-                    <p className="text-ink-2">
-                        Nomor resi: <b className="num text-ink font-medium select-all">{shipment.waybill_id ?? 'menyusul dari kurir'}</b>
-                    </p>
-                    {shipment.active && shipment.can_refresh && <WaybillEntry action={`/orders/${orderId}/shipping/waybill`} reference={orderNumber} current={shipment.waybill_id} />}
-                    {shipment.active && (shipment.can_refresh || shipment.can_cancel || shipment.can_mark_cancelled) && (
-                        <div className="mt-1 flex flex-wrap gap-2">
-                            {shipment.can_refresh && (
-                                <Btn size="sm" onClick={refresh} disabled={busy}>
-                                    <RefreshCw className="size-4" /> {shipment.waybill_id ? 'Perbarui status' : 'Ambil resi'}
-                                </Btn>
-                            )}
-                            {(shipment.can_cancel || shipment.can_mark_cancelled) && !cancelling && (
-                                <Btn size="sm" variant="ghost" onClick={() => setCancelling(true)} disabled={busy}>
-                                    {shipment.can_cancel ? 'Batalkan pengiriman' : 'Pengiriman dibatalkan?'}
-                                </Btn>
-                            )}
-                        </div>
-                    )}
-                    {cancelling && (
-                        <div className="border-line mt-1 grid gap-2 rounded-xl border p-3">
-                            {shipment.can_mark_cancelled && !shipment.can_cancel ? (
-                                <p className="text-ink-2 text-[13px]">
-                                    Pengiriman {shipment.provider} <b className="font-medium">tidak bisa dibatalkan dari ERP</b>. Batalkan dulu di web {shipment.provider} (cari {orderNumber}), lalu catat di sini supaya Tim Gudang bisa membooking kurir lagi.
-                                </p>
-                            ) : (
-                                <p className="text-ink-3 text-[12.5px]">Hanya bisa sebelum paket dijemput atau diserahkan ke kurir.</p>
-                            )}
-                            <label className="text-[13px] font-medium">Alasan pembatalan</label>
-                            <input className="border-input h-10 rounded-[10px] border px-3" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="mis. pembeli membatalkan" autoFocus />
-                            <div className="flex justify-end gap-2">
-                                <Btn size="sm" onClick={() => setCancelling(false)}>
-                                    Tidak jadi
-                                </Btn>
-                                <Btn size="sm" variant="primary" onClick={cancel} disabled={busy || !reason.trim()}>
-                                    {shipment.can_cancel ? 'Batalkan' : `Sudah dibatalkan di ${shipment.provider}`}
-                                </Btn>
-                            </div>
-                        </div>
-                    )}
-                    {errors.shipping && <p className="text-bad text-[13px]">{errors.shipping}</p>}
+                    <div className="bg-soft mt-3 rounded-xl px-3.5 py-3">
+                        <p className="text-ink-3 text-[13px]">Nomor resi</p>
+                        {hasWaybill ? (
+                            <p className="num text-ink text-xl font-semibold tracking-wide select-all">{shipment.waybill_id}</p>
+                        ) : (
+                            <p className="text-warn mt-0.5 text-sm font-medium">Belum keluar. Masuk sendiri begitu resinya terbit; bila order di {shipment.provider} belum dibayar, bayar dulu di webnya.</p>
+                        )}
+                    </div>
                 </div>
             ) : (
                 <p className="text-ink-3 mb-3 text-sm">
-                    {courier ? <>Ekspedisi pilihan: <b className="text-ink-2 font-medium">{courier}</b>. </> : null}
+                    {courier ? (
+                        <>
+                            Ekspedisi pilihan: <b className="text-ink-2 font-medium">{courier}</b>.{' '}
+                        </>
+                    ) : null}
                     Resi muncul otomatis setelah Tim Gudang membooking kurir{label ? '' : ' (saat pesanan siap packing)'}.
                 </p>
             )}
 
             {label && (
-                <div className="border-line mb-3 grid gap-2 rounded-xl border p-3">
+                <div className="border-line mb-3 grid gap-3 rounded-xl border p-3">
                     {loading && <p className="text-ink-3 text-sm">Menyiapkan gambar resi…</p>}
                     {imgErr && <p className="text-warn text-[13px]">{imgErr}</p>}
                     {img && <img src={img.url} alt={`Resi ${orderNumber}`} className="bg-soft mx-auto max-h-[420px] w-auto max-w-full rounded-lg" />}
+                    {label.downloaded && <p className="bg-warn-soft text-warn rounded-lg px-3 py-1.5 text-[13px] font-medium">Sudah diunduh/dicetak · {label.downloaded}. Hati-hati jangan sampai resi dobel.</p>}
                     <div className="flex flex-wrap gap-2">
-                        <Btn size="sm" variant="primary" onClick={send} disabled={!img}>
+                        <Btn variant="primary" onClick={send} disabled={!img}>
                             <Send className="size-4" /> Kirim via WhatsApp
                         </Btn>
                         <Btn
-                            size="sm"
                             onClick={() => {
                                 if (!img) return;
                                 downloadBlob(img.blob, `resi-${orderNumber}.jpg`);
@@ -271,43 +250,88 @@ export function ResiPanel({ orderId, orderNumber, shipment, label, courier, buye
                         >
                             <Download className="size-4" /> Unduh JPG
                         </Btn>
-                        <a
-                            href={`/orders/${orderId}/label`}
-                            target="_blank"
-                            rel="noopener"
-                            onClick={() => router.post('/labels/downloaded', { order_ids: [orderId] }, { preserveScroll: true, preserveState: true })}
-                            className="text-brand ml-auto self-center text-sm font-medium"
-                        >
-                            File asli
-                        </a>
                     </div>
-                    {label.downloaded && <p className="bg-warn-soft text-warn rounded-lg px-3 py-1.5 text-[13px] font-medium">Sudah diunduh/dicetak · {label.downloaded}. Hati-hati jangan sampai resi dobel.</p>}
-                    <p className="text-ink-3 text-[12.5px]">
+                    <p className="text-ink-3 text-[13px]">
                         {label.by} · {label.at}. Di HP, gambar langsung terlampir ke WhatsApp; di komputer, gambar diunduh lalu dilampirkan ke chat.
                     </p>
                 </div>
             )}
 
-            {canUpload && (
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        upload.post(`/orders/${orderId}/label`, { forceFormData: true, preserveScroll: true, onSuccess: () => { upload.reset(); forgetLabel(orderId); } });
-                    }}
-                    className="grid gap-2"
-                >
-                    <label className="border-line hover:border-brand text-ink-2 flex cursor-pointer items-center gap-2 rounded-[10px] border border-dashed px-3 py-2.5 text-sm">
-                        <Upload className="size-4" />
-                        <span className="truncate">{upload.data.file ? upload.data.file.name : label ? 'Ganti file resi (PDF/JPG)' : 'Unggah manual (PDF/JPG) bila perlu'}</span>
-                        <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" onChange={(e) => upload.setData('file', e.target.files?.[0] ?? null)} />
-                    </label>
-                    {upload.errors.file && <p className="text-bad text-[13px]">{upload.errors.file}</p>}
-                    {upload.data.file && (
-                        <Btn variant="primary" size="sm" disabled={upload.processing}>
-                            Unggah resi
-                        </Btn>
-                    )}
-                </form>
+            {hasMore && (
+                <details open={moreOpen || undefined}>
+                    <summary className="text-brand cursor-pointer text-[13px] font-medium select-none">Pengaturan resi</summary>
+                    <div className="mt-3 grid gap-3">
+                        {canTools && shipment && (
+                            <div className="flex flex-wrap gap-2">
+                                {shipment.can_refresh && (
+                                    <Btn size="sm" onClick={refresh} disabled={busy}>
+                                        <RefreshCw className="size-4" /> {hasWaybill ? 'Perbarui status' : 'Cek resi sekarang'}
+                                    </Btn>
+                                )}
+                                {(shipment.can_cancel || shipment.can_mark_cancelled) && !cancelling && (
+                                    <Btn size="sm" variant="ghost" onClick={() => setCancelling(true)} disabled={busy}>
+                                        {shipment.can_cancel ? 'Batalkan pengiriman' : 'Pengiriman dibatalkan?'}
+                                    </Btn>
+                                )}
+                            </div>
+                        )}
+                        {cancelling && shipment && (
+                            <div className="border-line grid gap-2 rounded-xl border p-3">
+                                {shipment.can_mark_cancelled && !shipment.can_cancel ? (
+                                    <p className="text-ink-2 text-[13px]">
+                                        Pengiriman {shipment.provider} <b className="font-medium">tidak bisa dibatalkan dari ERP</b>. Batalkan dulu di web {shipment.provider} (cari {orderNumber}), lalu catat di sini supaya Tim Gudang bisa membooking kurir lagi.
+                                    </p>
+                                ) : (
+                                    <p className="text-ink-3 text-[13px]">Hanya bisa sebelum paket dijemput atau diserahkan ke kurir.</p>
+                                )}
+                                <label className="text-[13px] font-medium">Alasan pembatalan</label>
+                                <input className="border-input h-10 rounded-[10px] border px-3" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="mis. pembeli membatalkan" autoFocus />
+                                <div className="flex justify-end gap-2">
+                                    <Btn size="sm" onClick={() => setCancelling(false)}>
+                                        Tidak jadi
+                                    </Btn>
+                                    <Btn size="sm" variant="primary" onClick={cancel} disabled={busy || !reason.trim()}>
+                                        {shipment.can_cancel ? 'Batalkan' : `Sudah dibatalkan di ${shipment.provider}`}
+                                    </Btn>
+                                </div>
+                            </div>
+                        )}
+                        {errors.shipping && <p className="text-bad text-[13px]">{errors.shipping}</p>}
+                        {live && shipment?.can_refresh && <WaybillEntry action={`/orders/${orderId}/shipping/waybill`} reference={orderNumber} current={shipment.waybill_id} />}
+                        {label && (
+                            <a
+                                href={`/orders/${orderId}/label`}
+                                target="_blank"
+                                rel="noopener"
+                                onClick={() => router.post('/labels/downloaded', { order_ids: [orderId] }, { preserveScroll: true, preserveState: true })}
+                                className="text-brand w-fit text-[13px] font-medium"
+                            >
+                                Buka file resi asli
+                            </a>
+                        )}
+                        {canUpload && (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    upload.post(`/orders/${orderId}/label`, { forceFormData: true, preserveScroll: true, onSuccess: () => { upload.reset(); forgetLabel(orderId); } });
+                                }}
+                                className="grid gap-2"
+                            >
+                                <label className="border-line hover:border-brand text-ink-2 flex cursor-pointer items-center gap-2 rounded-[10px] border border-dashed px-3 py-2.5 text-sm">
+                                    <Upload className="size-4" />
+                                    <span className="truncate">{upload.data.file ? upload.data.file.name : label ? 'Ganti file resi (PDF/JPG)' : 'Unggah manual (PDF/JPG) bila perlu'}</span>
+                                    <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" onChange={(e) => upload.setData('file', e.target.files?.[0] ?? null)} />
+                                </label>
+                                {upload.errors.file && <p className="text-bad text-[13px]">{upload.errors.file}</p>}
+                                {upload.data.file && (
+                                    <Btn variant="primary" size="sm" disabled={upload.processing}>
+                                        Unggah resi
+                                    </Btn>
+                                )}
+                            </form>
+                        )}
+                    </div>
+                </details>
             )}
         </section>
     );

@@ -167,7 +167,7 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                                     <Photo id={r.product_id} has={r.has_photo} size="sm" />
                                     <div className="min-w-0 flex-1">
                                         {r.title_ar && <span className="ar block text-left">{r.title_ar}</span>}
-                                        <span className="text-ink-2 text-[13.5px]">{r.title_latin}</span>
+                                        <span className="text-ink-2 text-[14px]">{r.title_latin}</span>
                                         {r.maktabah && <span className="text-ink-3 block text-[12px]">{r.maktabah}</span>}
                                     </div>
                                     <span className="font-display num text-lg font-semibold">{r.qty}</span>
@@ -205,9 +205,9 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                                             <div className="flex min-w-0 flex-1 flex-col">
                                                 {it.title_ar && <span className="ar block text-left text-[17px]">{it.title_ar}</span>}
                                                 <span className="text-ink-2 text-[14px]">{it.title_latin}</span>
-                                                {it.author && <span className="text-ink-3 text-[12.5px]">{it.author}</span>}
-                                                {it.alternates.length > 0 && <span className="text-ink-3 mt-1 text-[12.5px]">Toko cadangan: {it.alternates.join(', ')}</span>}
-                                                {it.waiting_days >= 3 && <span className="text-warn mt-1 text-[12.5px] font-medium">Menunggu {it.waiting_days} hari</span>}
+                                                {it.author && <span className="text-ink-3 text-[13px]">{it.author}</span>}
+                                                {it.alternates.length > 0 && <span className="text-ink-3 mt-1 text-[13px]">Toko cadangan: {it.alternates.join(', ')}</span>}
+                                                {it.waiting_days >= 3 && <span className="text-warn mt-1 text-[13px] font-medium">Menunggu {it.waiting_days} hari</span>}
                                                 <div className="mt-auto flex items-end gap-3 pt-2">
                                                     <div>
                                                         <span className="font-display num text-[26px] leading-none font-semibold">{it.qty}</span>
@@ -321,7 +321,7 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                         <div>
                             {title.title_ar && <span className="ar block text-left">{title.title_ar}</span>}
                             <span className="text-ink-2 text-sm">{title.title_latin}</span>
-                            {buying?.item && <span className="text-ink-3 block text-[12.5px]">Dibutuhkan {buying.item.qty} buah</span>}
+                            {buying?.item && <span className="text-ink-3 block text-[13px]">Dibutuhkan {buying.item.qty} buah</span>}
                         </div>
                     </div>
                 )}
@@ -393,7 +393,7 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                         {priceDiffers && <span className="text-gold-ink block pt-1">Harga berbeda dari yang tersimpan (EGP {egpToText(buying!.item!.price_egp)}) — harga di Master Produk akan diperbarui.</span>}
                     </div>
 
-                    {!isOwner && <p className="text-ink-3 -mt-1 text-[12.5px]">Periksa dua kali sebelum menyimpan. Setelah disimpan, hanya Owner yang bisa membetulkan.</p>}
+                    {!isOwner && <p className="text-ink-3 -mt-1 text-[13px]">Periksa dua kali sebelum menyimpan. Setelah disimpan, hanya Owner yang bisa membetulkan.</p>}
 
                     <div className="flex justify-end gap-2">
                         <Btn type="button" onClick={() => setBuying(null)}>

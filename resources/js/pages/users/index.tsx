@@ -173,7 +173,7 @@ export default function Users({ users, roles }: { users: U[]; roles: { value: st
                                     className={'rounded-xl border p-3 text-left ' + (form.data.role === r.value ? 'border-brand bg-brand-soft' : 'border-line hover:border-ink-3')}
                                 >
                                     <span className={'block font-medium ' + (form.data.role === r.value ? 'text-brand' : '')}>{r.label}</span>
-                                    <span className="text-ink-3 text-[12.5px]">{ROLE_HINT[r.value]}</span>
+                                    <span className="text-ink-3 text-[13px]">{ROLE_HINT[r.value]}</span>
                                 </button>
                             ))}
                         </div>

@@ -36,7 +36,7 @@ interface Props {
 type Form = { depart_date: string; carrier_contact: string; quota_kg: string; cost_idr: number | '' };
 
 function Usage({ used, quota }: { used: number; quota: number | null }) {
-    if (quota === null) return <p className="text-ink-3 num text-[13.5px]">{kg(used)} terpakai · kuota tanpa batas</p>;
+    if (quota === null) return <p className="text-ink-3 num text-[14px]">{kg(used)} terpakai · kuota tanpa batas</p>;
     const pct = Math.min(100, (used / quota) * 100);
     const full = pct >= 90;
     return (
@@ -44,7 +44,7 @@ function Usage({ used, quota }: { used: number; quota: number | null }) {
             <div className="bg-soft mt-3 mb-1.5 h-2.5 overflow-hidden rounded-md">
                 <i className={'block h-full rounded-md ' + (full ? 'bg-warn' : 'bg-brand')} style={{ width: `${pct}%` }} />
             </div>
-            <p className="num text-[13.5px]">
+            <p className="num text-[14px]">
                 <b className="font-medium">
                     {kg(used)} / {kg(quota)}
                 </b>
@@ -90,7 +90,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
                 </span>
                 <div className="min-w-[180px] flex-1">
                     <p className="font-display num text-lg font-semibold">{s.date_label}</p>
-                    <p className="text-ink-3 text-[13.5px]">
+                    <p className="text-ink-3 text-[14px]">
                         {s.carrier_contact} · {s.days_left > 0 ? `${s.days_left} hari lagi` : s.days_left === 0 ? 'hari ini' : `${-s.days_left} hari lalu`}
                         {s.cost_idr > 0 && ` · ongkos ${rupiah(s.cost_idr)}`}
                     </p>
@@ -136,7 +136,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
                             <Link
                                 key={o.id}
                                 href={`/orders/${o.id}`}
-                                className={'num rounded-lg px-2.5 py-1 text-[12.5px] ' + (o.reserved ? 'border-line text-ink-2 hover:border-brand border border-dashed' : 'bg-soft hover:bg-brand-soft')}
+                                className={'num rounded-lg px-2.5 py-1 text-[13px] ' + (o.reserved ? 'border-line text-ink-2 hover:border-brand border border-dashed' : 'bg-soft hover:bg-brand-soft')}
                                 title={o.reserved ? `${o.customer} — kuota dipesan, belum selesai dibelanjakan` : o.customer}
                             >
                                 {o.number} · {kg(o.grams)}
@@ -151,7 +151,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
                     <p className="text-ink-2 mb-1 text-sm font-medium">{s.restocks.length} restok gudang dipesan</p>
                     <div className="flex flex-wrap gap-1.5">
                         {s.restocks.map((r) => (
-                            <span key={r.id} className="border-line text-ink-2 num rounded-lg border border-dashed px-2.5 py-1 text-[12.5px]">
+                            <span key={r.id} className="border-line text-ink-2 num rounded-lg border border-dashed px-2.5 py-1 text-[13px]">
                                 {r.title} ×{r.qty} · {kg(r.grams)}
                             </span>
                         ))}
@@ -174,7 +174,7 @@ export default function Baggage({ waiting, waitingGrams, schedules, today }: Pro
 
             <section className={'card mb-5 ' + (waiting.length ? '!border-gold !bg-gold-soft' : '')}>
                 <div className="flex flex-wrap items-baseline gap-2">
-                    <h3 className="text-base font-semibold">Menunggu jadwal bagasi ({waiting.length})</h3>
+                    <h2 className="text-base font-semibold">Menunggu jadwal bagasi ({waiting.length})</h2>
                     {waiting.length > 0 && <span className="text-ink-2 num text-sm">total {kg(waitingGrams)}</span>}
                     {waiting.length > 0 && (
                         <Btn size="sm" className="ml-auto" onClick={() => router.post('/baggage/match', {}, { preserveScroll: true })}>

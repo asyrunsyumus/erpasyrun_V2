@@ -127,69 +127,74 @@ export default function Dashboard(props: Props) {
 
             {/* Tugas hari ini */}
             <section className="card mb-6">
-                <h3 className="mb-4 text-base font-semibold">Tugas Anda hari ini</h3>
+                <h2 className="mb-4 text-base font-semibold">Tugas Anda hari ini</h2>
                 <div className="grid auto-cols-[minmax(158px,1fr)] grid-flow-col gap-2.5 overflow-x-auto pb-1">
-                    {props.tasks.map((t) => {
-                        const hot = t.urgent && t.count > 0;
-                        return (
-                            <Link
-                                key={t.title}
-                                href={t.href}
-                                className={
-                                    'group flex flex-col gap-1 rounded-xl border px-3 py-2.5 transition duration-150 hover:-translate-y-px ' +
-                                    (t.count > 0 ? TONE[taskTone(t.title)].card : 'border-line bg-surface')
-                                }
-                            >
-                                <div className="mb-0.5 flex items-center gap-2">
-                                    <span className={'grid size-7 shrink-0 place-items-center rounded-lg ' + (t.count > 0 ? TONE[taskTone(t.title)].chip : 'bg-soft text-ink-3')}>
-                                        <TaskIcon title={t.title} className="size-4" />
-                                    </span>
-                                    <span className={'font-display num text-lg font-semibold ' + (t.count > 0 ? TONE[taskTone(t.title)].num : 'text-ink-3')}>{t.count}</span>
-                                </div>
-                                <span className="text-[14px] leading-snug font-medium">{t.title}</span>
-                                <span className="text-ink-3 text-[12.5px] leading-snug">{t.detail}</span>
-                                <span className="text-brand mt-auto pt-2 text-[13px] font-medium">
-                                    {t.action} <span className="inline-block transition-transform duration-150 group-hover:translate-x-0.5">→</span>
-                                </span>
-                            </Link>
-                        );
-                    })}
+                    {/* Tugas yang berisi tampil lebih dulu; yang kosong dikecilkan supaya tidak berebut perhatian. */}
+                    {[...props.tasks]
+                        .sort((a, b) => Number(b.count > 0) - Number(a.count > 0))
+                        .map((t) => {
+                            const active = t.count > 0;
+                            return (
+                                <Link
+                                    key={t.title}
+                                    href={t.href}
+                                    className={
+                                        'group flex flex-col gap-1 rounded-xl border px-3 py-2.5 transition duration-150 hover:-translate-y-px ' +
+                                        (active ? TONE[taskTone(t.title)].card : 'border-line bg-surface opacity-70')
+                                    }
+                                >
+                                    <div className="mb-0.5 flex items-center gap-2">
+                                        <span className={'grid size-7 shrink-0 place-items-center rounded-lg ' + (active ? TONE[taskTone(t.title)].chip : 'bg-soft text-ink-3')}>
+                                            <TaskIcon title={t.title} className="size-4" />
+                                        </span>
+                                        <span className={'font-display num font-semibold ' + (active ? 'text-[28px] leading-none ' + TONE[taskTone(t.title)].num : 'text-ink-3 text-lg')}>{t.count}</span>
+                                    </div>
+                                    <span className="text-[14px] leading-snug font-medium">{t.title}</span>
+                                    {active && <span className="text-ink-3 text-[13px] leading-snug">{t.detail}</span>}
+                                    {active && (
+                                        <span className="text-brand mt-auto pt-2 text-[13px] font-medium">
+                                            {t.action} <span className="inline-block transition-transform duration-150 group-hover:translate-x-0.5">→</span>
+                                        </span>
+                                    )}
+                                </Link>
+                            );
+                        })}
                 </div>
             </section>
 
             {props.kpis && (
                 <>
                     <div className="mb-3 flex flex-wrap items-baseline gap-2.5">
-                        <h3 className="text-base font-semibold">Keuangan bulan ini</h3>
-                        <span className="text-ink-3 text-[13.5px]">{props.period}</span>
+                        <h2 className="text-base font-semibold">Keuangan bulan ini</h2>
+                        <span className="text-ink-3 text-[14px]">{props.period}</span>
                     </div>
                     <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <div className="bg-brand rounded-[14px] px-5 py-[18px] text-white">
-                            <div className="text-sm text-[#cbe1ea]">Penjualan</div>
-                            <div className="font-display num my-1.5 text-[27px] font-semibold"><CountUp value={props.kpis.sales.value} format={rupiahShort} /></div>
-                            <div className="text-[13.5px] text-[#cbe1ea]">
-                                {props.kpis.sales.change != null && <span className="font-semibold text-[#9fe0bb]">{props.kpis.sales.change >= 0 ? '▲' : '▼'} {Math.abs(props.kpis.sales.change)}% · </span>}
+                            <div className="text-sm text-white/80">Penjualan</div>
+                            <div className="font-display num my-1.5 text-[28px] font-semibold"><CountUp value={props.kpis.sales.value} format={rupiahShort} /></div>
+                            <div className="text-[14px] text-white/80">
+                                {props.kpis.sales.change != null && <span className="font-semibold text-white">{props.kpis.sales.change >= 0 ? '▲' : '▼'} {Math.abs(props.kpis.sales.change)}% · </span>}
                                 {props.kpis.sales.orders} pesanan
                             </div>
                         </div>
                         <div className="card !py-[18px]">
                             <div className="text-ink-2 text-sm">Uang masuk</div>
-                            <div className="font-display num my-1.5 text-[27px] font-semibold"><CountUp value={props.kpis.cash.value} format={rupiahShort} /></div>
-                            <div className="text-ink-3 text-[13.5px]">
+                            <div className="font-display num my-1.5 text-[28px] font-semibold"><CountUp value={props.kpis.cash.value} format={rupiahShort} /></div>
+                            <div className="text-ink-3 text-[14px]">
                                 <Change value={props.kpis.cash.change} /> · dari invoice lunas
                             </div>
                         </div>
                         <div className="card !py-[18px]">
                             <div className="text-ink-2 text-sm">Untung bersih</div>
-                            <div className={'font-display num my-1.5 text-[27px] font-semibold ' + (props.kpis.profit.value < 0 ? 'text-bad' : '')}><CountUp value={props.kpis.profit.value} format={rupiahShort} /></div>
-                            <div className="text-ink-3 text-[13.5px]">
+                            <div className={'font-display num my-1.5 text-[28px] font-semibold ' + (props.kpis.profit.value < 0 ? 'text-bad' : '')}><CountUp value={props.kpis.profit.value} format={rupiahShort} /></div>
+                            <div className="text-ink-3 text-[14px]">
                                 <Change value={props.kpis.profit.change} /> · setelah semua biaya
                             </div>
                         </div>
                         <div className="card !py-[18px]">
                             <div className="text-ink-2 text-sm">Belum dibayar pembeli</div>
-                            <div className="font-display num my-1.5 text-[27px] font-semibold"><CountUp value={props.kpis.receivable.value} format={rupiahShort} /></div>
-                            <div className="text-ink-3 text-[13.5px]">
+                            <div className="font-display num my-1.5 text-[28px] font-semibold"><CountUp value={props.kpis.receivable.value} format={rupiahShort} /></div>
+                            <div className="text-ink-3 text-[14px]">
                                 {props.kpis.receivable.customers} customer
                                 {(props.kpis.receivable.over_30 ?? 0) > 0 && <span className="text-bad font-semibold"> · {rupiahShort(props.kpis.receivable.over_30!)} &gt; 30 hari</span>}
                             </div>
@@ -201,13 +206,13 @@ export default function Dashboard(props: Props) {
             {props.pipeline && (
                 <section className="card mb-4">
                     <div className="mb-4 flex flex-wrap items-baseline gap-2.5">
-                        <h3 className="text-base font-semibold">Posisi pesanan sekarang</h3>
-                        <span className="text-ink-3 text-[13.5px]">Kotak kuning = tertahan terlalu lama.</span>
+                        <h2 className="text-base font-semibold">Posisi pesanan sekarang</h2>
+                        <span className="text-ink-3 text-[14px]">Kotak kuning = tertahan terlalu lama.</span>
                     </div>
                     <div className="border-line num grid grid-cols-2 overflow-hidden rounded-xl border sm:grid-cols-3 xl:grid-cols-6">
                         {props.pipeline.map((s, i) => (
                             <div key={s.key} className={'border-line flex flex-col gap-0.5 border-r border-b px-3.5 py-4 ' + (s.slow ? 'bg-warn-soft' : '')}>
-                                <span className="text-ink-2 text-[13.5px] font-medium">
+                                <span className="text-ink-2 text-[14px] font-medium">
                                     {s.done ? '' : `${i + 1}. `}
                                     {s.label}
                                 </span>
@@ -225,12 +230,12 @@ export default function Dashboard(props: Props) {
                 <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.5fr_1fr]">
                     <section className="card">
                         <div className="mb-4 flex flex-wrap items-center gap-3">
-                            <h3 className="flex-1 text-base font-semibold">Penjualan & untung 6 bulan</h3>
-                            <span className="text-ink-3 flex items-center gap-1.5 text-[13.5px]">
-                                <i className="inline-block size-2.5 rounded-[3px] bg-[#c9d9e0]" />
+                            <h2 className="flex-1 text-base font-semibold">Penjualan & untung 6 bulan</h2>
+                            <span className="text-ink-3 flex items-center gap-1.5 text-[14px]">
+                                <i className="inline-block size-2.5 rounded-[3px] bg-[#c9d9e0] dark:bg-[#2a434c]" />
                                 Penjualan
                             </span>
-                            <span className="text-ink-3 flex items-center gap-1.5 text-[13.5px]">
+                            <span className="text-ink-3 flex items-center gap-1.5 text-[14px]">
                                 <i className="bg-brand inline-block size-2.5 rounded-[3px]" />
                                 Untung bersih
                             </span>
@@ -240,7 +245,7 @@ export default function Dashboard(props: Props) {
 
                     <section className="card">
                         <div className="mb-4 flex items-center gap-3">
-                            <h3 className="flex-1 text-base font-semibold">Bagasi berikutnya</h3>
+                            <h2 className="flex-1 text-base font-semibold">Bagasi berikutnya</h2>
                             <Link href="/baggage" className="border-line hover:border-ink-3 inline-flex h-[34px] items-center gap-1.5 rounded-[10px] border px-3 text-sm font-medium">
                                 <Plus className="size-4" /> Jadwal baru
                             </Link>
@@ -248,7 +253,7 @@ export default function Dashboard(props: Props) {
                         {props.baggage ? (
                             <>
                                 <p className="font-display num text-[22px] font-semibold">{props.baggage.date}</p>
-                                <p className="text-ink-3 text-[13.5px]">
+                                <p className="text-ink-3 text-[14px]">
                                     {props.baggage.contact} · {props.baggage.days_left === 0 ? 'hari ini' : `${props.baggage.days_left} hari lagi`}
                                 </p>
                                 {props.baggage.quota_grams ? (
@@ -256,13 +261,13 @@ export default function Dashboard(props: Props) {
                                         <div className="bg-soft mt-3 mb-1 h-2.5 overflow-hidden rounded-md">
                                             <GrowBar pct={(props.baggage.used_grams / props.baggage.quota_grams) * 100} />
                                         </div>
-                                        <p className="text-ink-3 num text-[13.5px]">
+                                        <p className="text-ink-3 num text-[14px]">
                                             <CountUp value={props.baggage.used_grams / 1000} format={(n) => kg(Math.round(n * 1000))} /> terpakai dari {kg(props.baggage.quota_grams)} · sisa{' '}
                                             <CountUp value={Math.max(0, props.baggage.quota_grams - props.baggage.used_grams) / 1000} format={(n) => kg(Math.round(n * 1000))} />
                                         </p>
                                     </>
                                 ) : (
-                                    <p className="text-ink-3 num mt-3 text-[13.5px]">{kg(props.baggage.used_grams)} terpakai · kuota tanpa batas</p>
+                                    <p className="text-ink-3 num mt-3 text-[14px]">{kg(props.baggage.used_grams)} terpakai · kuota tanpa batas</p>
                                 )}
                                 <div className="text-ink-2 num mt-2.5 flex justify-between py-2">
                                     <span>Pesanan ikut</span>
@@ -285,7 +290,7 @@ export default function Dashboard(props: Props) {
             {props.debtors && (
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_1.5fr]">
                     <section className="card">
-                        <h3 className="mb-3 text-base font-semibold">Belum dibayar pembeli</h3>
+                        <h2 className="mb-3 text-base font-semibold">Siapa yang belum bayar</h2>
                         {props.debtors.length === 0 ? (
                             <Empty>Semua tagihan sudah lunas.</Empty>
                         ) : (
@@ -308,7 +313,7 @@ export default function Dashboard(props: Props) {
                         )}
                     </section>
                     <section className="card">
-                        <h3 className="mb-3 text-base font-semibold">Kitab paling untung bulan ini</h3>
+                        <h2 className="mb-3 text-base font-semibold">Kitab paling untung bulan ini</h2>
                         {props.top_products!.length === 0 ? (
                             <Empty>Belum ada penjualan bulan ini.</Empty>
                         ) : (

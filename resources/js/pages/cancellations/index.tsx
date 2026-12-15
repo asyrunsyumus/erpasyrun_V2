@@ -105,7 +105,7 @@ export default function Cancellations({ items }: { items: C[] }) {
                                             {c.refund_amount ? rupiah(c.refund_amount) : '—'}
                                             {c.refund_method && <small className="text-ink-3 block">{c.refund_method}</small>}
                                             {c.has_proof && (
-                                                <a href={`/cancellations/${c.id}/proof`} target="_blank" rel="noopener" className="text-brand text-[12.5px] font-medium">
+                                                <a href={`/cancellations/${c.id}/proof`} target="_blank" rel="noopener" className="text-brand text-[13px] font-medium">
                                                     bukti
                                                 </a>
                                             )}

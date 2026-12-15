@@ -71,7 +71,7 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
 
             {pending.length > 0 && (
                 <section className="card !border-gold !bg-gold-soft mb-4">
-                    <h3 className="mb-2 text-base font-semibold">Laporan selisih menunggu keputusan Owner ({pending.length})</h3>
+                    <h2 className="mb-2 text-base font-semibold">Laporan selisih menunggu keputusan Owner ({pending.length})</h2>
                     <div className="grid gap-3">
                         {pending.map((c) => (
                             <div key={c.id} className="bg-surface rounded-xl p-3">
@@ -81,7 +81,7 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                                 </p>
                                 <table className="num mt-2 w-full text-sm">
                                     <thead>
-                                        <tr className="text-ink-3 text-left text-[12.5px]">
+                                        <tr className="text-ink-3 text-left text-[13px]">
                                             <th className="py-1 font-medium">Kitab</th>
                                             <th className="py-1 text-right font-medium">Sistem</th>
                                             <th className="py-1 text-right font-medium">Fisik</th>
@@ -150,7 +150,7 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                                 )}
                                 <div>
                                     {r.title_ar && <span className="ar block text-left">{r.title_ar}</span>}
-                                    <span className="text-ink-2 text-[13.5px]">{r.title_latin}</span>
+                                    <span className="text-ink-2 text-[14px]">{r.title_latin}</span>
                                     <small className="text-ink-3 block text-[12px]">{r.sku}</small>
                                 </div>
                             </div>

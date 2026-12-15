@@ -29,10 +29,10 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
 }
 
 /* ---------- Tombol ---------- */
-type BtnProps = { children: ReactNode; variant?: 'primary' | 'default' | 'danger' | 'ghost'; size?: 'md' | 'sm' } & React.ButtonHTMLAttributes<HTMLButtonElement>;
+type BtnProps = { children: ReactNode; variant?: 'primary' | 'default' | 'danger' | 'ghost'; size?: 'md' | 'sm' | 'lg' } & React.ButtonHTMLAttributes<HTMLButtonElement>;
 export function Btn({ children, variant = 'default', size = 'md', className = '', ...rest }: BtnProps) {
     const base = 'inline-flex items-center justify-center gap-2 rounded-[10px] font-medium whitespace-nowrap transition duration-150 ease-out active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed';
-    const sz = size === 'sm' ? 'h-[34px] px-3 text-sm' : 'h-[42px] px-[18px]';
+    const sz = size === 'sm' ? 'h-[34px] px-3 text-sm' : size === 'lg' ? 'h-11 px-6' : 'h-[42px] px-[18px]';
     const v = {
         primary: 'bg-brand text-white hover:opacity-95',
         default: 'bg-surface border border-line hover:border-ink-3',
@@ -43,6 +43,16 @@ export function Btn({ children, variant = 'default', size = 'md', className = ''
         <button className={`${base} ${sz} ${v} ${className}`} {...rest}>
             {children}
         </button>
+    );
+}
+
+/* ---------- Penanda kecil. warn/bad = perlu tindakan; neutral = sekadar keterangan ---------- */
+export function Badge({ children, tone = 'neutral', title, className = '' }: { children: ReactNode; tone?: 'neutral' | 'ok' | 'warn' | 'bad'; title?: string; className?: string }) {
+    const t = { neutral: 'bg-soft text-ink-2', ok: 'bg-ok-soft text-ok', warn: 'bg-warn-soft text-warn', bad: 'bg-bad-soft text-bad' }[tone];
+    return (
+        <span title={title} className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[12px] font-medium whitespace-nowrap ${t} ${className}`}>
+            {children}
+        </span>
     );
 }
 

@@ -82,9 +82,14 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                         <Printer className="size-[18px]" /> Cetak invoice
                     </a>
                 )}
+                {can.mark_paid && (
+                    <Btn variant="primary" onClick={() => setPayOpen(true)}>
+                        Tandai lunas
+                    </Btn>
+                )}
             </div>
 
-            <div className="bg-brand-soft text-brand mb-4 flex items-start gap-2.5 rounded-xl px-4 py-3.5 text-[14.5px]">
+            <div className="bg-brand-soft text-brand mb-4 flex items-start gap-2.5 rounded-xl px-4 py-3.5 text-[15px]">
                 <Info className="mt-0.5 size-5 shrink-0" />
                 <span>{order.waiting_for}</span>
             </div>
@@ -110,7 +115,7 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                                 </span>
                                 <span className={'text-sm font-medium whitespace-nowrap ' + (s.state === 'now' ? 'text-brand' : s.state === 'todo' || s.state === 'skipped' ? 'text-ink-3' : '')}>
                                     {s.label}
-                                    {s.state === 'skipped' && <small className="block text-[11.5px] font-normal">dilewati</small>}
+                                    {s.state === 'skipped' && <small className="block text-[12px] font-normal">dilewati</small>}
                                 </span>
                                 {i < steps.length - 1 && <span className={'h-0.5 min-w-3 flex-1 ' + (s.state === 'done' || s.state === 'skipped' ? 'bg-brand' : 'bg-line')} />}
                             </li>
@@ -123,8 +128,8 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                 <div className="grid content-start gap-4">
                     <section className="card overflow-x-auto">
                         <div className="mb-3 flex items-baseline gap-2.5">
-                            <h3 className="text-base font-semibold">Kitab yang dipesan</h3>
-                            <span className="text-ink-3 text-[13.5px]">
+                            <h2 className="text-base font-semibold">Kitab yang dipesan</h2>
+                            <span className="text-ink-3 text-[14px]">
                                 {order.items.length} judul · {qty} buah
                             </span>
                         </div>
@@ -159,7 +164,7 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                                         </td>
                                         <td className="text-right">{i.qty}</td>
                                         <td className="pl-4">
-                                            <div className="flex flex-wrap gap-1.5 text-[12.5px]">
+                                            <div className="flex flex-wrap gap-1.5 text-[13px]">
                                                 {i.qty_from_stock > 0 && <span className="bg-ok-soft text-ok rounded-md px-2 py-0.5">{i.qty_to_buy ? `${i.qty_from_stock} gudang` : 'gudang'}</span>}
                                                 {i.qty_to_buy > 0 && <span className="bg-gold-soft text-gold-ink rounded-md px-2 py-0.5">{i.qty_from_stock ? `${i.qty_to_buy} dari Mesir` : 'dari Mesir'}</span>}
                                             </div>
@@ -193,7 +198,7 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                     </section>
 
                     <section className="card">
-                        <h3 className="mb-2 text-base font-semibold">Riwayat pesanan</h3>
+                        <h2 className="mb-2 text-base font-semibold">Riwayat pesanan</h2>
                         <div className="num">
                             {order.histories.map((h, i) => (
                                 <div key={i} className="border-line flex gap-3 border-b py-2.5 last:border-0">
@@ -211,7 +216,7 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                 <div className="grid content-start gap-4">
                     <section className="card">
                         <div className="mb-3 flex items-center gap-2">
-                            <h3 className="flex-1 text-base font-semibold">Pembayaran</h3>
+                            <h2 className="flex-1 text-base font-semibold">Pembayaran</h2>
                             <PaymentBadge status={order.payment_status} />
                         </div>
                         {order.invoice && (
@@ -226,17 +231,10 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                                 <b className="text-ink font-medium">{order.paid_at}</b>
                             </div>
                         )}
-                        {can.mark_paid && (
-                            <Btn variant="primary" className="mt-3 w-full" onClick={() => setPayOpen(true)}>
-                                Tandai lunas
-                            </Btn>
-                        )}
                     </section>
 
-                    <ResiPanel orderId={order.id} orderNumber={order.number} shipment={shipment} label={order.label} courier={order.courier} buyer={{ name: order.customer.name, phone: order.customer.phone }} canUpload={can.upload_label} />
-
                     <section className="card">
-                        <h3 className="mb-2 text-base font-semibold">Dikirim ke</h3>
+                        <h2 className="mb-2 text-base font-semibold">Dikirim ke</h2>
                         <p className="font-medium">
                             {order.customer.name}
                             {order.customer.phone && <span className="num"> · {order.customer.phone}</span>}
@@ -244,17 +242,13 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                         <p className="text-ink-3 mt-1 text-sm">{[order.customer.address, order.customer.city].filter(Boolean).join(', ') || 'Alamat belum diisi di data customer.'}</p>
                     </section>
 
-                    {can.cancel && (
-                        <button type="button" onClick={() => setCancelOpen(true)} className="border-line text-bad hover:border-bad h-[42px] rounded-[10px] border bg-[var(--surface)] font-medium">
-                            Ajukan pembatalan
-                        </button>
-                    )}
+                    <ResiPanel orderId={order.id} orderNumber={order.number} shipment={shipment} label={order.label} courier={order.courier} buyer={{ name: order.customer.name, phone: order.customer.phone }} canUpload={can.upload_label} />
 
                     {cost && (
                         <section className="card !bg-soft num">
                             <div className="mb-2 flex items-baseline gap-2">
-                                <h3 className="flex-1 text-base font-semibold">Untung pesanan ini</h3>
-                                <span className="text-ink-3 text-[12.5px]">hanya Owner</span>
+                                <h2 className="flex-1 text-base font-semibold">Untung pesanan ini</h2>
+                                <span className="text-ink-3 text-[13px]">hanya Owner</span>
                             </div>
                             <div className="text-ink-2 flex justify-between py-1.5">
                                 <span>Modal (termasuk bagasi)</span>
@@ -267,6 +261,12 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                                 </b>
                             </div>
                         </section>
+                    )}
+
+                    {can.cancel && (
+                        <button type="button" onClick={() => setCancelOpen(true)} className="text-bad w-fit text-sm font-medium hover:underline">
+                            Ajukan pembatalan pesanan
+                        </button>
                     )}
                 </div>
             </div>

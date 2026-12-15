@@ -183,7 +183,7 @@ export default function Maktabahs({ items, filters, canEdit }: { items: Paginate
                             {searchQuery.trim() ? (
                                 <>
                                     <iframe title="Peta pencarian" src={embedSrc} loading="lazy" referrerPolicy="no-referrer-when-downgrade" className="border-line h-56 w-full rounded-xl border" />
-                                    <p className="text-ink-3 text-[12.5px]">
+                                    <p className="text-ink-3 text-[13px]">
                                         Kalau tokonya sudah ketemu, buka di Google Maps lalu salin link-nya ke kolom di atas.
                                     </p>
                                 </>

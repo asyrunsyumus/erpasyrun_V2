@@ -42,7 +42,7 @@ function ScheduleFields({ mode, setMode, date, setDate, time, setTime, errors }:
                         <label key={v} className={'cursor-pointer rounded-xl border p-3 ' + (mode === v ? 'border-brand bg-brand-soft' : 'border-line hover:border-ink-3')}>
                             <input type="radio" name={'mode-' + v} className="sr-only" checked={mode === v} onChange={() => setMode(v)} />
                             <b className="block text-sm font-medium">{t}</b>
-                            <small className="text-ink-3 text-[12.5px]">{d}</small>
+                            <small className="text-ink-3 text-[13px]">{d}</small>
                         </label>
                     ))}
                 </div>
@@ -138,7 +138,7 @@ export function BulkBook({ targets, skipped }: { targets: { id: number; number: 
                 </ul>
             )}
             {skipped.length > 0 && (
-                <ul className="text-ink-3 mt-3 grid gap-0.5 text-[12.5px]">
+                <ul className="text-ink-3 mt-3 grid gap-0.5 text-[13px]">
                     {skipped.map((s) => (
                         <li key={s.number}>
                             <b className="num font-medium">{s.number}</b> tidak ikut: {s.why}
@@ -229,7 +229,7 @@ export function BookCourier({ orderId, orderNumber, courier, hasCourier }: { ord
                                             <b className="block text-sm font-medium">
                                                 {r.courier_name} {r.service_name}
                                             </b>
-                                            <small className="text-ink-3 text-[12.5px]">{r.duration}</small>
+                                            <small className="text-ink-3 text-[13px]">{r.duration}</small>
                                         </span>
                                         <b className="num font-semibold">{rupiah(r.price)}</b>
                                     </label>

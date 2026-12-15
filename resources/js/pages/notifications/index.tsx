@@ -25,7 +25,7 @@ export default function Notifications({ items }: { items: N[] }) {
                         <span className={'mt-1.5 size-2 shrink-0 rounded-full ' + (n.read ? 'bg-transparent' : 'bg-brand')} />
                         <span className="flex-1">
                             <span className={n.read ? 'text-ink-2' : 'font-medium'}>{n.message}</span>
-                            <small className="text-ink-3 block text-[12.5px]">{n.at}</small>
+                            <small className="text-ink-3 block text-[13px]">{n.at}</small>
                         </span>
                     </a>
                 ))}

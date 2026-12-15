@@ -209,8 +209,8 @@ export default function Products({ items, filters, isOwner, categories, maktabah
                                 <Cover p={p} />
                                 <div className="min-w-0">
                                     {p.title_ar && <span className="ar block text-left text-base">{p.title_ar}</span>}
-                                    <span className={p.title_ar ? 'text-ink-2 text-[13.5px]' : 'font-medium'}>{p.title_latin}</span>
-                                    <small className="text-ink-3 block text-[12.5px]">
+                                    <span className={p.title_ar ? 'text-ink-2 text-[14px]' : 'font-medium'}>{p.title_latin}</span>
+                                    <small className="text-ink-3 block text-[13px]">
                                         {p.sku}
                                         {p.author && ` · ${p.author}`}
                                         {!p.is_active && ' · nonaktif'}

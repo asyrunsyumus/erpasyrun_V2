@@ -86,7 +86,7 @@ export default function ImportPage({ types, selected, isOwner }: { types: TypeOp
                     <p className="text-ink-2">Baris pertama harus berisi judul kolom berikut. Urutan bebas. Kolom bertanda * wajib.</p>
                     <div className="flex flex-wrap gap-1.5">
                         {cols.map((c) => (
-                            <code key={c} className={'rounded-md px-2 py-0.5 text-[12.5px] ' + (c.endsWith('*') ? 'bg-brand-soft text-brand font-semibold' : 'bg-soft text-ink-2')}>
+                            <code key={c} className={'rounded-md px-2 py-0.5 text-[13px] ' + (c.endsWith('*') ? 'bg-brand-soft text-brand font-semibold' : 'bg-soft text-ink-2')}>
                                 {c}
                             </code>
                         ))}

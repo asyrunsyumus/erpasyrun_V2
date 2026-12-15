@@ -182,11 +182,11 @@ export default function Reports({ tab, from, to, summary, data }: Props) {
                     ['Piutang hari ini', summary.receivable, 'belum dibayar'],
                 ].map(([label, v, hint], i) => (
                     <div key={label as string} className={'rounded-[14px] border px-4 py-3.5 ' + (i === 4 ? 'bg-brand border-brand text-white' : 'card !p-0 !px-4 !py-3.5')}>
-                        <div className={'text-[13px] ' + (i === 4 ? 'text-[#cbe1ea]' : 'text-ink-2')}>{label}</div>
+                        <div className={'text-[13px] ' + (i === 4 ? 'text-white/80' : 'text-ink-2')}>{label}</div>
                         <div className={'font-display my-0.5 text-xl font-semibold ' + (i === 4 && Number(v) < 0 ? 'text-[#ffb4ae]' : '')}>
                             <CountUp value={Number(v)} format={rupiahShort} />
                         </div>
-                        <div className={'text-[12px] ' + (i === 4 ? 'text-[#cbe1ea]' : 'text-ink-3')}>{hint}</div>
+                        <div className={'text-[12px] ' + (i === 4 ? 'text-white/80' : 'text-ink-3')}>{hint}</div>
                     </div>
                 ))}
             </div>

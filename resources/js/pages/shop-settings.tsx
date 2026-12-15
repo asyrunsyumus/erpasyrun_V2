@@ -32,7 +32,7 @@ function Collapsible({ title, hint, badges, defaultOpen = false, children }: { t
             <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-3 text-left">
                 <span className="min-w-0 flex-1">
                     <b className="block text-base font-semibold">{title}</b>
-                    {hint && <small className="text-ink-3 text-[12.5px]">{hint}</small>}
+                    {hint && <small className="text-ink-3 text-[13px]">{hint}</small>}
                 </span>
                 <span className="flex flex-wrap items-center justify-end gap-1.5">{badges}</span>
                 <ChevronDown className={'text-ink-3 size-5 shrink-0 transition-transform duration-200 ' + (open ? 'rotate-180' : '')} />
@@ -230,7 +230,7 @@ function EverproCard({ s }: { s: EverproValues }) {
                         <input className={inputCls + ' num'} inputMode="numeric" value={form.data.pkg_height} onChange={num('pkg_height')} />
                     </Field>
                 </div>
-                <p className="text-ink-3 -mt-2 text-[12.5px]">Ukuran bawaan satu paket buku. Kurir bisa menagih selisih bila ukuran sebenarnya lebih besar.</p>
+                <p className="text-ink-3 -mt-2 text-[13px]">Ukuran bawaan satu paket buku. Kurir bisa menagih selisih bila ukuran sebenarnya lebih besar.</p>
                 <Field label="Kode logistik yang dicek (opsional)" error={form.errors.couriers} hint="Dipisah koma. Kosongkan untuk semua kurir yang tersedia.">
                     <input className={inputCls} value={form.data.couriers} onChange={(e) => form.setData('couriers', e.target.value)} />
                 </Field>
@@ -250,7 +250,7 @@ function EverproCard({ s }: { s: EverproValues }) {
                 <p className="font-medium">Callback Everpro</p>
                 <p className="text-ink-2 mt-1">Di dashboard Everpro, menu Pengaturan &gt; Konfigurasi, isi URL callback:</p>
                 <p className="num mt-2 break-all select-all">{s.callback_url}</p>
-                <p className="text-ink-3 mt-2 text-[12.5px]">Pengamannya header x-everpro-key, memakai Callback Key di atas.</p>
+                <p className="text-ink-3 mt-2 text-[13px]">Pengamannya header x-everpro-key, memakai Callback Key di atas.</p>
             </div>
         </div>
     );
@@ -345,20 +345,20 @@ function BiteshipCard({ s }: { s: ShippingValues }) {
                     <p className="text-ink-2 mt-1">Di dashboard Biteship, menu Webhook, tambahkan:</p>
                     <dl className="mt-2 grid gap-1.5">
                         <div>
-                            <dt className="text-ink-3 text-[12.5px]">URL</dt>
+                            <dt className="text-ink-3 text-[13px]">URL</dt>
                             <dd className="num select-all break-all">{s.webhook_url}</dd>
                         </div>
                         <div>
-                            <dt className="text-ink-3 text-[12.5px]">Nama header (signature key)</dt>
+                            <dt className="text-ink-3 text-[13px]">Nama header (signature key)</dt>
                             <dd className="num select-all">X-Erp-Signature</dd>
                         </div>
                         <div>
-                            <dt className="text-ink-3 text-[12.5px]">Secret</dt>
+                            <dt className="text-ink-3 text-[13px]">Secret</dt>
                             <dd className="num select-all break-all">{s.webhook_secret}</dd>
                         </div>
                     </dl>
-                    <p className="text-ink-3 mt-2 text-[12.5px]">Event: order.status, order.price, order.waybill_id.</p>
-                    <p className="text-ink-3 mt-1 text-[12.5px]">Webhook di Biteship dipasang per mode. Pasang lagi dengan nilai yang sama saat Mode Testing di dashboard Biteship dimatikan (produksi).</p>
+                    <p className="text-ink-3 mt-2 text-[13px]">Event: order.status, order.price, order.waybill_id.</p>
+                    <p className="text-ink-3 mt-1 text-[13px]">Webhook di Biteship dipasang per mode. Pasang lagi dengan nilai yang sama saat Mode Testing di dashboard Biteship dimatikan (produksi).</p>
                 </div>
             )}
         </div>
@@ -379,7 +379,7 @@ function KursCard({ rate }: { rate: number }) {
                 form.post('/purchases/rate', { preserveScroll: true });
             }}
         >
-            <h3 className="text-base font-semibold">Kurs baku (Rp per 1 EGP)</h3>
+            <h2 className="text-base font-semibold">Kurs baku (Rp per 1 EGP)</h2>
             <p className="text-ink-3 text-[13px]">Dipakai otomatis untuk setiap belanja Mesir baru. Tim Mesir tidak mengisi kurs. Belanja yang sudah tercatat tidak berubah.</p>
             <div className="flex items-end gap-2">
                 <Field label="Kurs" error={(form.errors as Record<string, string>).rate} className="max-w-[200px] flex-1">

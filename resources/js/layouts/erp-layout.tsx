@@ -99,7 +99,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 </span>
                 <div className="min-w-0 flex-1">
                     <b className="block truncate text-sm font-semibold">{auth.user.name}</b>
-                    <small className="text-ink-3 block truncate text-[12.5px]">{auth.user.role_label}</small>
+                    <small className="text-ink-3 block truncate text-[13px]">{auth.user.role_label}</small>
                 </div>
                 <Link href="/settings/profile" className="text-ink-3 hover:bg-soft hover:text-ink rounded-lg p-1.5" title="Akun saya" onClick={onNavigate}>
                     <Settings className="size-[18px]" />

@@ -87,7 +87,7 @@ export default function Indo({ toOrder, ordered, recap }: { toOrder: IndoOrder[]
                                     <div className="flex flex-wrap items-center gap-2">
                                         <b className="num font-medium">{o.number}</b>
                                         <span className="text-ink-2 text-sm">{o.customer}</span>
-                                        <span className="text-ink-3 text-[12.5px]">· lunas, menunggu dipesan sejak {o.since}</span>
+                                        <span className="text-ink-3 text-[13px]">· lunas, menunggu dipesan sejak {o.since}</span>
                                         <Btn size="sm" variant="primary" className="ml-auto" disabled={busy !== null} onClick={() => mark([o.id], 'o' + o.id)}>
                                             <Check className="size-4" /> Sudah dipesan
                                         </Btn>
@@ -97,7 +97,7 @@ export default function Indo({ toOrder, ordered, recap }: { toOrder: IndoOrder[]
                                             <li key={k} className="flex items-baseline gap-2">
                                                 <span className="min-w-0 flex-1">
                                                     {i.title}
-                                                    {i.supplier && <span className="text-ink-3 text-[12.5px]"> · {i.supplier}</span>}
+                                                    {i.supplier && <span className="text-ink-3 text-[13px]"> · {i.supplier}</span>}
                                                 </span>
                                                 <b className="num font-medium">×{i.qty}</b>
                                             </li>
@@ -129,7 +129,7 @@ export default function Indo({ toOrder, ordered, recap }: { toOrder: IndoOrder[]
                                 <div className="flex flex-wrap items-center gap-2">
                                     <b className="num font-medium">{o.number}</b>
                                     <span className="text-ink-2 text-sm">{o.customer}</span>
-                                    <span className="text-ink-3 ml-auto text-[12.5px]">dipesan {o.since}</span>
+                                    <span className="text-ink-3 ml-auto text-[13px]">dipesan {o.since}</span>
                                 </div>
                                 <p className="text-ink-2 mt-1 text-[13px]">{o.items.map((i) => `${i.title} ×${i.qty}`).join(', ')}</p>
                             </li>
