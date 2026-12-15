@@ -1,6 +1,7 @@
 import { type SharedData } from '@/types';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+    Activity,
     BarChart3,
     Bell,
     BookOpen,
@@ -13,11 +14,13 @@ import {
     Menu,
     Plane,
     Printer,
+    Receipt,
     Settings,
     ShieldCheck,
     ShoppingBag,
     ShoppingCart,
     Store,
+    Truck,
     Users,
     Wallet,
     X,
@@ -41,6 +44,9 @@ const ICONS: Record<string, LucideIcon> = {
     shield: ShieldCheck,
     history: History,
     printer: Printer,
+    activity: Activity,
+    truck: Truck,
+    receipt: Receipt,
 };
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {

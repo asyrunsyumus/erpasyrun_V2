@@ -128,7 +128,7 @@ export default function Dashboard(props: Props) {
             {/* Tugas hari ini */}
             <section className="card mb-6">
                 <h2 className="mb-4 text-base font-semibold">Tugas Anda hari ini</h2>
-                <div className="grid auto-cols-[minmax(158px,1fr)] grid-flow-col gap-2.5 overflow-x-auto pb-1">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2.5">
                     {/* Tugas yang berisi tampil lebih dulu; yang kosong dikecilkan supaya tidak berebut perhatian. */}
                     {[...props.tasks]
                         .sort((a, b) => Number(b.count > 0) - Number(a.count > 0))

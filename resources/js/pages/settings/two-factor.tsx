@@ -1,4 +1,4 @@
-import { Btn, Field, inputCls } from '@/components/erp';
+import { Badge, Btn, Field, inputCls } from '@/components/erp';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { Head, router, useForm } from '@inertiajs/react';
@@ -22,22 +22,18 @@ export default function TwoFactorSettings({ enabled, required, setup, recoveryLe
     return (
         <AppLayout>
             <Head title="Verifikasi dua langkah" />
-            <SettingsLayout>
-                <div className="space-y-6">
-                    <div className="flex items-start gap-3">
-                        {enabled ? <ShieldCheck className="text-ok mt-0.5 size-6 shrink-0" /> : <ShieldAlert className="text-warn mt-0.5 size-6 shrink-0" />}
-                        <div>
-                            <h2 className="text-lg font-semibold">Verifikasi dua langkah {enabled ? 'aktif' : 'belum aktif'}</h2>
-                            <p className="text-ink-2 mt-1 text-sm">
-                                Selain password, setiap masuk diminta kode 6 digit dari aplikasi di HP (Google Authenticator atau Microsoft Authenticator). Orang yang tahu password Anda tetap tidak bisa masuk tanpa HP Anda.
-                            </p>
-                            {required && !enabled && <p className="bg-warn-soft text-warn mt-3 rounded-lg px-3 py-2 text-sm font-medium">Wajib untuk Owner. Menu lain terbuka setelah langkah ini selesai.</p>}
-                        </div>
+            <SettingsLayout title="Verifikasi dua langkah" description="Selain password, setiap masuk diminta kode 6 digit dari aplikasi di HP (Google Authenticator atau Microsoft Authenticator).">
+                <>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {enabled ? <ShieldCheck className="text-ok size-5 shrink-0" /> : <ShieldAlert className="text-warn size-5 shrink-0" />}
+                        <Badge tone={enabled ? 'ok' : 'warn'}>{enabled ? 'Aktif' : 'Belum aktif'}</Badge>
+                        <span className="text-ink-3 text-sm">Orang yang tahu password Anda tetap tidak bisa masuk tanpa HP Anda.</span>
                     </div>
+                    {required && !enabled && <p className="bg-warn-soft text-warn rounded-lg px-3 py-2 text-sm font-medium">Wajib untuk Owner. Menu lain terbuka setelah langkah ini selesai.</p>}
 
                     {recoveryCodes && (
                         <div className="border-gold bg-gold-soft rounded-xl border p-4">
-                            <p className="font-medium">Kode pemulihan — simpan sekarang, hanya tampil sekali</p>
+                            <h3 className="font-medium">Kode pemulihan: simpan sekarang, hanya tampil sekali</h3>
                             <p className="text-ink-2 mt-1 text-sm">Pakai salah satu bila HP hilang. Setiap kode hanya bisa dipakai sekali. Cetak atau simpan di tempat aman (bukan di HP yang sama).</p>
                             <div className="num bg-surface mt-3 grid grid-cols-2 gap-1.5 rounded-lg p-3 font-mono text-[15px] select-all">
                                 {recoveryCodes.map((c) => (
@@ -104,6 +100,7 @@ export default function TwoFactorSettings({ enabled, required, setup, recoveryLe
                                     regen.post('/settings/two-factor/recovery-codes', { preserveScroll: true, onSuccess: () => regen.reset() });
                                 }}
                             >
+                                <h3 className="text-base font-semibold">Kode pemulihan</h3>
                                 <p className="text-sm">
                                     Sisa kode pemulihan: <b className="num">{recoveryLeft}</b> dari 8.{recoveryLeft <= 2 && <span className="text-warn"> Sebaiknya buat yang baru.</span>}
                                 </p>
@@ -123,7 +120,8 @@ export default function TwoFactorSettings({ enabled, required, setup, recoveryLe
                                         off.delete('/settings/two-factor', { preserveScroll: true });
                                     }}
                                 >
-                                    <p className="text-ink-2 text-sm">Mematikan verifikasi dua langkah membuat akun hanya dilindungi password.</p>
+                                    <h3 className="text-base font-semibold">Matikan verifikasi dua langkah</h3>
+                                    <p className="text-ink-2 text-sm">Setelah dimatikan, akun hanya dilindungi password.</p>
                                     <div className="flex flex-wrap items-end gap-3">
                                         <Field label="Password Anda" error={off.errors.password} className="w-64">
                                             <input type="password" className={inputCls} value={off.data.password} onChange={(e) => off.setData('password', e.target.value)} autoComplete="current-password" />
@@ -136,7 +134,7 @@ export default function TwoFactorSettings({ enabled, required, setup, recoveryLe
                             )}
                         </div>
                     )}
-                </div>
+                </>
             </SettingsLayout>
         </AppLayout>
     );

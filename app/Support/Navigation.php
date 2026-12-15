@@ -30,17 +30,17 @@ class Navigation
             'products' => ['group' => 'Barang', 'label' => 'Produk (Kitab)', 'icon' => 'book', 'path' => '/products', 'roles' => [Role::Owner, Role::Admin]],
             'maktabahs' => ['group' => 'Barang', 'label' => 'Maktabah', 'icon' => 'store', 'path' => '/maktabahs', 'roles' => [Role::Owner, Role::Mesir]],
             'purchases' => ['group' => 'Barang', 'label' => 'Belanja Mesir', 'icon' => 'bag', 'path' => '/purchases', 'roles' => [Role::Owner, Role::Mesir]],
-            'indo' => ['group' => 'Barang', 'label' => 'Belanja Indo', 'icon' => 'bag', 'path' => '/indo', 'roles' => [Role::Owner, Role::Admin]],
+            'indo' => ['group' => 'Barang', 'label' => 'Belanja Indo', 'icon' => 'truck', 'path' => '/indo', 'roles' => [Role::Owner, Role::Admin]],
             'baggage' => ['group' => 'Barang', 'label' => 'Jadwal Bagasi', 'icon' => 'plane', 'path' => '/baggage', 'roles' => [Role::Owner]],
             'warehouse' => ['group' => 'Barang', 'label' => 'Gudang & Packing', 'icon' => 'box', 'path' => '/warehouse', 'roles' => [Role::Gudang]],
-            'warehouse_progress' => ['group' => 'Barang', 'label' => 'Progres Gudang', 'icon' => 'layers', 'path' => '/warehouse-progress', 'roles' => [Role::Owner]],
+            'warehouse_progress' => ['group' => 'Barang', 'label' => 'Progres Gudang', 'icon' => 'activity', 'path' => '/warehouse-progress', 'roles' => [Role::Owner]],
             'stock' => ['group' => 'Barang', 'label' => 'Stok Ready', 'icon' => 'layers', 'path' => '/stock', 'roles' => [Role::Owner, Role::Admin, Role::Gudang]],
 
             'reports' => ['group' => 'Keuangan', 'label' => 'Laporan', 'icon' => 'chart', 'path' => '/reports', 'roles' => [Role::Owner]],
             'expenses' => ['group' => 'Keuangan', 'label' => 'Biaya', 'icon' => 'money', 'path' => '/expenses', 'roles' => [Role::Owner]],
 
             'users' => ['group' => 'Pengaturan', 'label' => 'Pengguna', 'icon' => 'shield', 'path' => '/users', 'roles' => [Role::Owner]],
-            'shop' => ['group' => 'Pengaturan', 'label' => 'Toko & Invoice', 'icon' => 'store', 'path' => '/shop-settings', 'roles' => [Role::Owner]],
+            'shop' => ['group' => 'Pengaturan', 'label' => 'Toko & Invoice', 'icon' => 'receipt', 'path' => '/shop-settings', 'roles' => [Role::Owner]],
             'audit' => ['group' => 'Pengaturan', 'label' => 'Log Aktivitas', 'icon' => 'history', 'path' => '/audit', 'roles' => [Role::Owner]],
         ];
     }
