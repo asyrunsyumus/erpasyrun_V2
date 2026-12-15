@@ -148,7 +148,13 @@ class UsersAndCancellationTest extends TestCase
         $this->actingAs($this->admin)->post("/cancellations/{$cid}/approve", ['refund_amount' => 750000, 'refund_method' => 'transfer BSI'])->assertSessionHasNoErrors();
 
         $this->assertSame(OrderStatus::Dibatalkan, $o->refresh()->status);
-        $this->assertSame(3, $this->stock($p)); // 2 dari gudang + 1 yang sudah dibeli
+        // Yang diambil dari gudang kembali seketika; 1 kitab yang dibeli di Mesir belum tiba, jadi menunggu dicentang Gudang.
+        $this->assertSame(2, $this->stock($p));
+        $arrival = DB::table('purchase_arrivals')->first();
+        $this->assertSame([1, 'lebih', null], [(int) $arrival->qty, $arrival->source, $arrival->received_at]);
+        $gudang = User::factory()->role(Role::Gudang)->create();
+        $this->actingAs($gudang)->post("/warehouse/arrivals/{$arrival->id}/receive")->assertSessionHasNoErrors();
+        $this->assertSame(3, $this->stock($p));
         $this->assertSame(0, DB::table('purchase_needs')->where('status', 'open')->count());
         $this->assertSame(750000, (int) DB::table('cancellations')->value('refund_amount'));
 
@@ -157,6 +163,18 @@ class UsersAndCancellationTest extends TestCase
 
         // Tidak bisa diputuskan dua kali
         $this->actingAs($this->owner)->post("/cancellations/{$cid}/approve", ['refund_amount' => 0])->assertSessionHasErrors('decision');
+    }
+
+    public function test_cancelling_an_order_already_in_the_warehouse_returns_purchased_kitab_at_once()
+    {
+        [$o, $p] = $this->setupOrder();
+        DB::table('orders')->where('id', $o->id)->update(['status' => OrderStatus::SiapPacking->value]); // kitab Mesir sudah diterima Gudang
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/cancel", ['reason' => 'pembeli batal']);
+        $this->actingAs($this->admin)->post('/cancellations/'.DB::table('cancellations')->value('id').'/approve', ['refund_amount' => 0])->assertSessionHasNoErrors();
+
+        $this->assertSame(3, $this->stock($p));
+        $this->assertSame(0, DB::table('purchase_arrivals')->count());
     }
 
     public function test_refund_cannot_exceed_total_and_method_required()

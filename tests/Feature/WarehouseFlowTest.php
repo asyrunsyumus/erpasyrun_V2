@@ -83,6 +83,30 @@ class WarehouseFlowTest extends TestCase
         $this->assertSame(OrderStatus::DalamBagasi, $o->refresh()->status);
     }
 
+    /** Order batal saat kitabnya masih di pesawat: tidak masuk stok dulu, dan tidak dihitung dua kali oleh Gudang. */
+    public function test_cancelling_an_in_transit_order_moves_its_kitab_to_waiting_arrivals()
+    {
+        $o = $this->inTransit();
+        $this->assertSame(2, DB::table('inbound_lines')->count());
+        $weight = (int) DB::table('baggage_loads')->value('weight_grams');
+
+        $this->actingAs($this->admin)->post("/orders/{$o->id}/cancel", ['reason' => 'pembeli batal'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post('/cancellations/'.DB::table('cancellations')->value('id').'/approve', ['refund_amount' => 0])->assertSessionHasNoErrors();
+
+        $this->assertSame(OrderStatus::Dibatalkan, $o->refresh()->status);
+        $this->assertSame(0, DB::table('inbound_lines')->count());          // Gudang tidak menghitung kitab ini dari baris terima
+        $this->assertSame(0, DB::table('baggage_load_items')->count());
+        $this->assertSame($weight, (int) DB::table('baggage_loads')->value('weight_grams')); // beratnya tetap terpakai di jadwal
+        $this->assertSame(0, (int) DB::table('product_stock')->where('product_id', $this->a->id)->value('qty')); // belum tiba
+
+        $arrivals = DB::table('purchase_arrivals')->orderBy('id')->get();
+        $this->assertSame([[$this->a->id, 2, 'lebih'], [$this->b->id, 1, 'lebih']], $arrivals->map(fn ($r) => [$r->product_id, (int) $r->qty, $r->source])->all());
+        foreach ($arrivals as $r) {
+            $this->actingAs($this->gudang)->post("/warehouse/arrivals/{$r->id}/receive")->assertSessionHasNoErrors();
+        }
+        $this->assertSame(2, (int) DB::table('product_stock')->where('product_id', $this->a->id)->value('qty'));
+    }
+
     public function test_order_ready_only_after_all_lines_received()
     {
         $o = $this->inTransit();

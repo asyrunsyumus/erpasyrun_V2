@@ -75,6 +75,11 @@ class OrderService
                 // Harga diubah di form order → dipakai untuk order ini dan disimpan jadi harga master (semua pembeli tipe ini).
                 if (isset($custom[$pid]) && $custom[$pid] !== (int) $price) {
                     $old = (int) $price;
+                    // Salah ketik (mis. nol kelebihan) akan mengubah harga semua pembeli. Perubahan lebih dari 2× naik atau turun
+                    // dilakukan Owner di halaman Produk, bukan dari form order.
+                    if ($old > 0 && ($custom[$pid] * 2 < $old || $custom[$pid] > $old * 2)) {
+                        throw ValidationException::withMessages(['items' => "Harga \"{$p->title_latin}\" Rp ".number_format($custom[$pid], 0, ',', '.').' beda lebih dari 2× dari harga di Produk (Rp '.number_format($old, 0, ',', '.').'). Cek lagi angkanya; kalau memang benar, minta Owner mengubah harga di Produk dulu.']);
+                    }
                     $p->{$col} = $price = $custom[$pid];
                     $p->save();
                     Audit::log('product.price_from_order', $p, [$col => $old], [$col => $price]);

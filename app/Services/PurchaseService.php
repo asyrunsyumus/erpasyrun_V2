@@ -151,7 +151,7 @@ class PurchaseService
     }
 
     /** Catat kedatangan barang dari belanja, menunggu dicentang gudang. Dijadwalkan ke bagasi terdekat bila ada. */
-    private function arrive(int $purchaseId, int $productId, int $qty, int $unitCost, string $source, ?int $restockId): void
+    public function arrive(int $purchaseId, int $productId, int $qty, int $unitCost, string $source, ?int $restockId): void
     {
         $scheduleId = DB::table('baggage_schedules')->where('status', 'open')
             ->where('depart_date', '>=', now()->toDateString())->orderBy('depart_date')->orderBy('id')->value('id');

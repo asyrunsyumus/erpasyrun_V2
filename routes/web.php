@@ -27,7 +27,6 @@ use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\WarehouseProgressController;
 use App\Support\Navigation;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
 Route::redirect('/', '/dashboard')->name('home');
 
@@ -214,18 +213,6 @@ Route::middleware(['auth'])->group(function () {
 
     // Resi: Owner, Admin, dan Gudang (mencetak saat packing).
     Route::get('orders/{order}/label', [OrderController::class, 'label'])->middleware('role:owner,admin,gudang')->name('orders.label');
-
-    // Modul yang belum dibangun: tetap dilindungi izin peran, menampilkan halaman "sedang disiapkan".
-    $built = ['dashboard', 'maktabahs', 'customers', 'products', 'orders', 'purchases', 'baggage', 'warehouse', 'warehouse_progress', 'stock', 'labels', 'indo', 'cancellations', 'users', 'reports', 'expenses', 'audit', 'shop'];
-    foreach (Navigation::modules() as $key => $module) {
-        if (in_array($key, $built, true)) {
-            continue;
-        }
-
-        Route::get(ltrim($module['path'], '/'), fn () => Inertia::render('coming-soon', ['title' => $module['label']]))
-            ->middleware(Navigation::roles($key))
-            ->name($key.'.index');
-    }
 });
 
 require __DIR__.'/settings.php';

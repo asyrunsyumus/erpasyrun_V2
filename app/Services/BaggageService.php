@@ -254,6 +254,7 @@ class BaggageService
     public function activateReservedOrders(?User $user): array
     {
         $done = [];
+        $touched = [];
         $orders = Order::where('status', OrderStatus::MenungguBagasi)
             ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('baggage_loads')->whereColumn('baggage_loads.order_id', 'orders.id')->where('baggage_loads.reserved', true))
             ->orderBy('status_changed_at')->orderBy('id')->lockForUpdate()->get();
@@ -263,7 +264,7 @@ class BaggageService
                 DB::table('baggage_loads')->where('id', $load->id)->update(['reserved' => false, 'assigned_at' => now()]);
                 $this->addInboundForLoad((int) $load->id, +1);
                 $dates[] = $this->dateLabel((int) $load->baggage_schedule_id);
-                $this->costs->recomputeSchedule((int) $load->baggage_schedule_id);
+                $touched[(int) $load->baggage_schedule_id] = true;
             }
             if ($this->unallocated($order->id)) {
                 $this->orders->history($order, $order->status, $order->status, $user, 'Sebagian kitab masuk jadwal bagasi '.implode(', ', $dates).' (kuota sudah dipesan); sisanya menunggu jadwal berikutnya');
@@ -273,6 +274,10 @@ class BaggageService
                 $this->orders->history($order, OrderStatus::MenungguBagasi, OrderStatus::DalamBagasi, $user, 'Masuk jadwal bagasi '.implode(', ', $dates).' (kuota sudah dipesan)');
                 $done[] = $order->number;
             }
+        }
+        // Sekali per jadwal, bukan sekali per pesanan: setiap hitung ulang menyisir semua pesanan di jadwal itu.
+        foreach (array_keys($touched) as $scheduleId) {
+            $this->costs->recomputeSchedule($scheduleId);
         }
 
         return $done;
@@ -286,6 +291,22 @@ class BaggageService
             DB::table('baggage_load_items')->whereIn('baggage_load_id', $ids)->delete();
             DB::table('baggage_loads')->whereIn('id', $ids)->delete();
             $this->matchWaiting($user);
+        }
+    }
+
+    /**
+     * Pesanan batal saat kitabnya masih di jalan: barisnya dicabut dari "Barang Diterima dari Mesir" (yang belum dicentang),
+     * karena kitab itu kini datang sebagai kedatangan "kelebihan". Beratnya tetap tercatat di jadwal (kitabnya memang ikut terbang).
+     */
+    public function withdrawInbound(int $orderId): void
+    {
+        foreach (DB::table('baggage_loads')->where('order_id', $orderId)->where('reserved', false)->get() as $load) {
+            $items = DB::table('baggage_load_items')->where('baggage_load_id', $load->id)->pluck('qty', 'product_id')->all();
+            $open = DB::table('inbound_lines')->where('baggage_schedule_id', $load->baggage_schedule_id)
+                ->whereIn('product_id', array_keys($items))->whereNull('received_at')->pluck('product_id')->all();
+            $this->addInboundItems((int) $load->baggage_schedule_id, array_intersect_key($items, array_flip($open)), -1);
+            // Tanpa baris kitab, memindahkan jadwal berikutnya tidak mengurangi baris terima untuk kedua kalinya.
+            DB::table('baggage_load_items')->where('baggage_load_id', $load->id)->delete();
         }
     }
 

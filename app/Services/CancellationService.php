@@ -111,7 +111,15 @@ class CancellationService
                 throw ValidationException::withMessages(['refund_amount' => 'Refund tidak boleh melebihi total tagihan.']);
             }
 
+            // Kitab yang sudah di Indonesia (diterima Gudang) kembali ke stok seketika. Yang masih di Mesir atau di jalan
+            // jadi kedatangan "kelebihan" yang dicentang Gudang saat barangnya tiba, supaya stok tidak memuat kitab yang belum ada.
+            $inIndonesia = in_array(OrderStatus::from($c->status_before), [OrderStatus::SiapPacking, OrderStatus::BelanjaIndo, OrderStatus::PerjalananIndo], true);
+            if (! $inIndonesia) {
+                app(BaggageService::class)->withdrawInbound($order->id);
+            }
+
             $returned = 0;
+            $onTheWay = 0;
             foreach (DB::table('order_items')->where('order_id', $order->id)->get() as $item) {
                 // 1. Bagian yang dulu diambil dari gudang → kembali.
                 if ($item->qty_from_stock > 0) {
@@ -123,11 +131,13 @@ class CancellationService
                 // 2. Bagian yang sudah dibelikan Tim Mesir → kembali sebagai stok; sisanya tidak perlu dibeli lagi.
                 $need = DB::table('purchase_needs')->where('order_item_id', $item->id)->lockForUpdate()->first();
                 if ($need) {
-                    if ($need->qty_fulfilled > 0) {
+                    if ($need->qty_fulfilled > 0 && $inIndonesia) {
                         $cost = (int) round((float) DB::table('purchase_allocations as a')->join('purchases as p', 'p.id', '=', 'a.purchase_id')
                             ->where('a.purchase_need_id', $need->id)->avg(DB::raw('p.cost_idr / p.qty')));
                         $this->stock->move($item->product_id, $need->qty_fulfilled, 'cancel_return', $user->id, $cost, 'order_item', $item->id, "Batal {$order->number} (sudah dibeli di Mesir)");
                         $returned += $need->qty_fulfilled;
+                    } elseif ($need->qty_fulfilled > 0) {
+                        $onTheWay += $this->arriveLater((int) $need->id);
                     }
                     DB::table('purchase_needs')->where('id', $need->id)->update(['status' => 'cancelled', 'updated_at' => now()]);
                 }
@@ -144,11 +154,25 @@ class CancellationService
                 'updated_at' => now(),
             ]);
             $order->update(['status' => OrderStatus::Dibatalkan, 'status_changed_at' => now()]);
-            $this->orders->history($order, OrderStatus::MenungguPembatalan, OrderStatus::Dibatalkan, $user, "Pembatalan disetujui — {$returned} kitab kembali ke stok".($refund ? ', refund Rp '.number_format($refund, 0, ',', '.') : ''));
-            Audit::log('order.cancel', $order, null, ['refund' => $refund, 'method' => $method, 'returned' => $returned]);
+            $this->orders->history($order, OrderStatus::MenungguPembatalan, OrderStatus::Dibatalkan, $user, "Pembatalan disetujui — {$returned} kitab kembali ke stok".($onTheWay ? ", {$onTheWay} kitab menunggu dicentang Gudang saat tiba" : '').($refund ? ', refund Rp '.number_format($refund, 0, ',', '.') : ''));
+            Audit::log('order.cancel', $order, null, ['refund' => $refund, 'method' => $method, 'returned' => $returned, 'on_the_way' => $onTheWay]);
 
             return $order->id;
         });
+    }
+
+    /** Kitab yang sudah dibeli untuk pesanan ini tetapi belum tiba: jadi kedatangan "kelebihan" per belanja asalnya. @return int jumlah kitab */
+    private function arriveLater(int $needId): int
+    {
+        $qty = 0;
+        $rows = DB::table('purchase_allocations as a')->join('purchases as p', 'p.id', '=', 'a.purchase_id')
+            ->where('a.purchase_need_id', $needId)->get(['a.purchase_id', 'a.qty', 'p.product_id', 'p.cost_idr', 'p.qty as purchase_qty']);
+        foreach ($rows as $r) {
+            app(PurchaseService::class)->arrive((int) $r->purchase_id, (int) $r->product_id, (int) $r->qty, $r->purchase_qty > 0 ? (int) round($r->cost_idr / $r->purchase_qty) : 0, 'lebih', null);
+            $qty += (int) $r->qty;
+        }
+
+        return $qty;
     }
 
     private function pending(int $id): object
