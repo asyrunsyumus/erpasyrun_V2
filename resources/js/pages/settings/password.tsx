@@ -1,6 +1,6 @@
 import { Btn, Field, inputCls } from '@/components/erp';
 import AppLayout from '@/layouts/app-layout';
-import SettingsLayout from '@/layouts/settings/layout';
+import SettingsLayout, { SideCard } from '@/layouts/settings/layout';
 import { Head, useForm } from '@inertiajs/react';
 import { FormEventHandler, useRef } from 'react';
 
@@ -38,7 +38,19 @@ export default function Password() {
         <AppLayout>
             <Head title="Ganti password" />
 
-            <SettingsLayout title="Ganti password" description="Pakai password yang panjang dan sulit ditebak supaya akun Anda aman.">
+            <SettingsLayout
+                title="Ganti password"
+                description="Pakai password yang panjang dan sulit ditebak supaya akun Anda aman."
+                aside={
+                    <SideCard title="Tips password yang aman">
+                        <ul className="list-disc space-y-1.5 pl-5">
+                            <li>Makin panjang makin baik. Kalimat singkat yang mudah Anda ingat lebih kuat daripada satu kata rumit.</li>
+                            <li>Jangan memakai password yang sama dengan akun lain (email, bank, marketplace).</li>
+                            <li>Jangan kirim password lewat WhatsApp atau tulis di tempat yang bisa dilihat orang lain.</li>
+                        </ul>
+                    </SideCard>
+                }
+            >
                 <form onSubmit={updatePassword} className="grid gap-5">
                     <Field label="Password sekarang" error={errors.current_password}>
                         <input

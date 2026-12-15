@@ -1,6 +1,6 @@
 import { Badge, Btn, Field, inputCls } from '@/components/erp';
 import AppLayout from '@/layouts/app-layout';
-import SettingsLayout from '@/layouts/settings/layout';
+import SettingsLayout, { SideCard } from '@/layouts/settings/layout';
 import { Head, router, useForm } from '@inertiajs/react';
 import { Copy, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
@@ -22,7 +22,24 @@ export default function TwoFactorSettings({ enabled, required, setup, recoveryLe
     return (
         <AppLayout>
             <Head title="Verifikasi dua langkah" />
-            <SettingsLayout title="Verifikasi dua langkah" description="Selain password, setiap masuk diminta kode 6 digit dari aplikasi di HP (Google Authenticator atau Microsoft Authenticator).">
+            <SettingsLayout
+                title="Verifikasi dua langkah"
+                description="Selain password, setiap masuk diminta kode 6 digit dari aplikasi di HP (Google Authenticator atau Microsoft Authenticator)."
+                aside={
+                    <>
+                        <SideCard title="Cara kerjanya">
+                            <ol className="list-decimal space-y-1.5 pl-5">
+                                <li>Pasang aplikasi Google Authenticator atau Microsoft Authenticator di HP.</li>
+                                <li>Pindai kode QR dari halaman ini, lalu ketik 6 angka yang muncul.</li>
+                                <li>Setiap kali masuk, ketik kode terbaru dari aplikasi tersebut.</li>
+                            </ol>
+                        </SideCard>
+                        <SideCard title="Kalau HP hilang atau diganti">
+                            <p>Masuk memakai salah satu kode pemulihan. Tiap kode hanya bisa dipakai sekali, jadi simpan di tempat aman yang bukan HP yang sama.</p>
+                        </SideCard>
+                    </>
+                }
+            >
                 <>
                     <div className="flex flex-wrap items-center gap-2.5">
                         {enabled ? <ShieldCheck className="text-ok size-5 shrink-0" /> : <ShieldAlert className="text-warn size-5 shrink-0" />}

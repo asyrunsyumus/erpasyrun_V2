@@ -1,6 +1,6 @@
 import { Btn, Field, inputCls } from '@/components/erp';
 import AppLayout from '@/layouts/app-layout';
-import SettingsLayout from '@/layouts/settings/layout';
+import SettingsLayout, { SideCard } from '@/layouts/settings/layout';
 import { type SharedData } from '@/types';
 import { Head, useForm, usePage } from '@inertiajs/react';
 import { FormEventHandler } from 'react';
@@ -21,7 +21,25 @@ export default function Profile() {
         <AppLayout>
             <Head title="Profil" />
 
-            <SettingsLayout title="Profil" description="Email dan peran hanya bisa diubah oleh Owner.">
+            <SettingsLayout
+                title="Profil"
+                description="Email dan peran hanya bisa diubah oleh Owner."
+                aside={
+                    <SideCard title="Ringkasan akun">
+                        <div className="flex items-center gap-3">
+                            <span className="bg-brand-soft text-brand font-display grid size-11 shrink-0 place-items-center rounded-full text-lg font-semibold">{auth.user.name.charAt(0).toUpperCase()}</span>
+                            <div className="min-w-0">
+                                <p className="text-ink truncate font-medium">{auth.user.name}</p>
+                                <p className="truncate text-[13px]">{auth.user.email}</p>
+                            </div>
+                        </div>
+                        <p>
+                            Peran Anda: <b className="text-ink font-medium">{auth.user.role_label}</b>. Peran menentukan menu yang bisa dibuka.
+                        </p>
+                        <p>Perlu mengganti email atau peran? Minta Owner mengubahnya.</p>
+                    </SideCard>
+                }
+            >
                 <form onSubmit={submit} className="grid gap-6">
                     <Field label="Nama" error={errors.name}>
                         <input className={inputCls} value={data.name} onChange={(e) => setData('name', e.target.value)} required autoComplete="name" />
