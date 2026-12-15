@@ -17,6 +17,12 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class DeployController extends Controller
 {
+    /** Tugas sekali jalan yang boleh dipicu dengan token yang sama (mis. mengosongkan data transaksi saat serah terima). */
+    private const TASKS = [
+        'kosongkan-transaksi-cek' => [['erp:kosongkan-data', ['--transaksi-saja' => true, '--cek' => true]]],
+        'kosongkan-transaksi' => [['erp:kosongkan-data', ['--transaksi-saja' => true, '--confirm' => true]]],
+    ];
+
     public function __invoke(Request $request): Response
     {
         $file = storage_path('app/deploy.token');
@@ -27,12 +33,22 @@ class DeployController extends Controller
             abort(404);
         }
 
+        // Tugas sekali jalan selain deploy biasa. Hanya nama dari daftar ini yang diterima, bukan perintah bebas.
+        $task = (string) $request->input('task', '');
+        if ($task !== '' && ! isset(self::TASKS[$task])) {
+            abort(404);
+        }
+
         @unlink($file);
 
-        $commands = [['migrate', ['--force' => true]]];
-        // Saat tes otomatis, jangan menulis cache config/route (akan "membekukan" config tes ke laptop).
-        if (! app()->runningUnitTests()) {
-            array_push($commands, ['optimize:clear', []], ['config:cache', []], ['route:cache', []], ['view:cache', []]);
+        if ($task !== '') {
+            $commands = self::TASKS[$task];
+        } else {
+            $commands = [['migrate', ['--force' => true]]];
+            // Saat tes otomatis, jangan menulis cache config/route (akan "membekukan" config tes ke laptop).
+            if (! app()->runningUnitTests()) {
+                array_push($commands, ['optimize:clear', []], ['config:cache', []], ['route:cache', []], ['view:cache', []]);
+            }
         }
 
         $log = [];
