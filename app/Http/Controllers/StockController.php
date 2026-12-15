@@ -89,10 +89,10 @@ class StockController extends Controller
     {
         $data = $request->validate([
             'lines' => ['required', 'array', 'min:1', 'max:500'],
-            'lines.*.product_id' => ['required', 'integer', Rule::exists('products', 'id')],
+            'lines.*.product_id' => ['required', 'integer', 'distinct', Rule::exists('products', 'id')],
             'lines.*.counted_qty' => ['required', 'integer', 'min:0', 'max:1000000'],
             'note' => ['nullable', 'string', 'max:1000'],
-        ], ['lines.required' => 'Tambahkan minimal satu kitab yang hitungannya berbeda.']);
+        ], ['lines.required' => 'Tambahkan minimal satu kitab yang hitungannya berbeda.', 'lines.*.product_id.distinct' => 'Satu kitab hanya boleh dilaporkan sekali.']);
 
         $svc->submitCount($data['lines'], $data['note'] ?? null, $request->user());
 
@@ -104,6 +104,6 @@ class StockController extends Controller
         $approve = $request->boolean('approve');
         $svc->decideCount($count, $approve, $request->user());
 
-        return back()->with('success', $approve ? 'Disetujui. Stok disamakan dengan hitungan fisik.' : 'Laporan ditolak.');
+        return back()->with('success', $approve ? 'Disetujui. Selisih hitungan fisik dibukukan ke stok.' : 'Laporan ditolak.');
     }
 }

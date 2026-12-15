@@ -181,6 +181,33 @@ class WarehouseFlowTest extends TestCase
         $this->actingAs($this->owner)->post("/stock/counts/{$id}/decide", ['approve' => 1])->assertSessionHasErrors('count');
     }
 
+    /** Stok bergerak saat laporan menunggu: yang dibukukan tetap selisih hitungan, bukan angka laporan yang sudah basi. */
+    public function test_opname_books_the_counted_difference_even_if_stock_moved_before_approval()
+    {
+        $ledger = app(StockLedger::class);
+        $ledger->move($this->a->id, 10, 'import_awal', null, 0);
+        // Gudang menghitung 7 padahal sistem 10: selisih -3.
+        $this->actingAs($this->gudang)->post('/stock/counts', ['lines' => [['product_id' => $this->a->id, 'counted_qty' => 7]]])->assertSessionHasNoErrors();
+        // Sebelum Owner menyetujui, 3 kitab lagi keluar dari gudang: fisik jadi 4.
+        $ledger->move($this->a->id, -3, 'order_pick', null, 0);
+
+        $id = DB::table('stock_counts')->value('id');
+        $this->actingAs($this->owner)->post("/stock/counts/{$id}/decide", ['approve' => 1])->assertSessionHasNoErrors();
+
+        $this->assertSame(4, (int) DB::table('product_stock')->value('qty'));
+        $this->assertSame(-3, (int) DB::table('stock_movements')->where('type', 'opname')->value('qty'));
+    }
+
+    public function test_opname_rejects_the_same_kitab_twice_in_one_report()
+    {
+        app(StockLedger::class)->move($this->a->id, 10, 'import_awal', null, 0);
+        $this->actingAs($this->gudang)->post('/stock/counts', ['lines' => [
+            ['product_id' => $this->a->id, 'counted_qty' => 8],
+            ['product_id' => $this->a->id, 'counted_qty' => 6],
+        ]])->assertSessionHasErrors('lines.1.product_id');
+        $this->assertSame(0, DB::table('stock_counts')->count());
+    }
+
     public function test_rejected_opname_leaves_stock()
     {
         app(StockLedger::class)->move($this->a->id, 10, 'import_awal', null, 0);

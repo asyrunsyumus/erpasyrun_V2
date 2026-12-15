@@ -4,9 +4,12 @@ namespace Tests\Feature;
 
 use App\Enums\Role;
 use App\Models\Customer;
+use App\Models\Maktabah;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\TwoFactor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\TestCase;
 
@@ -150,5 +153,22 @@ class SecurityTest extends TestCase
         $this->assertStringContainsString("'O''Brien'", $sql); // tanda kutip di-escape
         $this->assertStringNotContainsString('INSERT INTO "sessions"', $sql);
         $this->assertDatabaseHas('audit_logs', ['action' => 'backup.download']);
+    }
+
+    /** Tabel pivot: urut menurut kedua kolom kuncinya, supaya halaman 500 baris tidak melewatkan atau menggandakan baris. */
+    public function test_backup_orders_rows_by_the_whole_primary_key()
+    {
+        $owner = User::factory()->role(Role::Owner)->create();
+        $m = Maktabah::create(['name' => 'Dar al-Salam']);
+        $alt = Maktabah::create(['name' => 'Dar al-Fikr']);
+        $p = Product::create(['title_latin' => 'Arbain', 'primary_maktabah_id' => $m->id, 'weight_grams' => 200, 'price_egp' => 1, 'price_regular' => 1, 'price_reseller' => 1]);
+        $p->altMaktabahs()->sync([$m->id, $alt->id]);
+
+        DB::enableQueryLog();
+        $sql = $this->actingAs($owner)->post('/backup', ['password' => 'password'])->streamedContent();
+
+        $this->assertSame(2, substr_count($sql, 'INSERT INTO "product_maktabah"'));
+        $pivot = collect(DB::getQueryLog())->pluck('query')->first(fn ($q) => str_contains($q, 'from "product_maktabah"'));
+        $this->assertStringContainsString('order by "product_id" asc, "maktabah_id" asc', $pivot);
     }
 }

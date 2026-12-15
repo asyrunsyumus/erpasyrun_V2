@@ -149,7 +149,7 @@ class WarehouseService
         });
     }
 
-    /** Owner menyetujui → selisih dibukukan sebagai mutasi "opname" (stok disamakan dengan hitungan fisik). */
+    /** Owner menyetujui → selisih dibukukan sebagai mutasi "opname" (selisih saat dihitung, bukan stok hari ini). */
     public function decideCount(int $countId, bool $approve, User $owner): void
     {
         DB::transaction(function () use ($countId, $approve, $owner) {
@@ -159,10 +159,10 @@ class WarehouseService
                 throw ValidationException::withMessages(['count' => 'Laporan ini sudah diputuskan.']);
             }
             if ($approve) {
+                // Selisih dibukukan seperti saat dihitung Gudang (fisik − sistem waktu itu). Memakai stok saat ini
+                // akan menimpa order yang bergerak selama laporan menunggu persetujuan.
                 foreach (DB::table('stock_count_lines')->where('stock_count_id', $countId)->get() as $l) {
-                    $current = (int) DB::table('product_stock')->where('product_id', $l->product_id)->value('qty');
-                    $diff = $l->counted_qty - $current;
-                    $this->stock->move($l->product_id, $diff, 'opname', $owner->id, 0, 'stock_count', $countId, 'Stok opname disetujui Owner');
+                    $this->stock->move($l->product_id, $l->counted_qty - $l->system_qty, 'opname', $owner->id, 0, 'stock_count', $countId, 'Stok opname disetujui Owner');
                 }
             }
             DB::table('stock_counts')->where('id', $countId)->update([

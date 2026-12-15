@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -15,6 +16,14 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class BackupController extends Controller
 {
     private const SKIP = ['sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'password_reset_tokens'];
+
+    /** Kolom kunci utama tabel; tanpa kunci utama, semua kolom (tetap deterministik). @return list<string> */
+    private function orderColumns(string $table): array
+    {
+        $primary = collect(Schema::getIndexes($table))->firstWhere('primary', true);
+
+        return $primary['columns'] ?? Schema::getColumnListing($table);
+    }
 
     public function download(Request $request): StreamedResponse
     {
@@ -48,7 +57,13 @@ class BackupController extends Controller
                     echo DB::selectOne("SELECT sql FROM sqlite_master WHERE name = ?", [$table])->sql.";\n";
                 }
 
-                foreach (DB::table($table)->orderByRaw('1')->lazy(500) as $row) {
+                // Urut menurut seluruh kunci utama: kolom pertama saja tidak unik (mis. tabel pivot), sehingga
+                // halaman 500 baris bisa melewatkan atau menggandakan baris.
+                $query = DB::table($table);
+                foreach ($this->orderColumns($table) as $col) {
+                    $query->orderBy($col);
+                }
+                foreach ($query->lazy(500) as $row) {
                     $vals = array_map(fn ($v) => $v === null ? 'NULL' : (is_int($v) || is_float($v) ? (string) $v : $pdo->quote((string) $v)), (array) $row);
                     echo "INSERT INTO {$q} VALUES (".implode(',', $vals).");\n";
                 }
