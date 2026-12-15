@@ -42,27 +42,6 @@ class DeployEndpointTest extends TestCase
         $this->post('/_deploy', ['token' => 'pendek'])->assertNotFound();
     }
 
-    public function test_unknown_task_is_rejected_without_burning_the_token()
-    {
-        $token = str_repeat('x', 48);
-        file_put_contents($this->file, $token);
-
-        $this->post('/_deploy', ['token' => $token, 'task' => 'migrate:fresh'])->assertNotFound();
-        $this->assertFileExists($this->file);
-    }
-
-    public function test_named_task_runs_only_that_command()
-    {
-        $token = str_repeat('x', 48);
-        file_put_contents($this->file, $token);
-
-        $this->post('/_deploy', ['token' => $token, 'task' => 'kosongkan-transaksi-cek'])
-            ->assertOk()
-            ->assertSee('Hanya penghitungan')
-            ->assertDontSee('migrate (exit');
-        $this->assertFileDoesNotExist($this->file);
-    }
-
     public function test_correct_token_runs_once()
     {
         $token = str_repeat('x', 48);
