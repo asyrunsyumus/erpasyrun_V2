@@ -26,7 +26,7 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 const ICONS: Record<string, LucideIcon> = {
     home: Home,
@@ -107,7 +107,12 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     <b className="block truncate text-sm font-semibold">{auth.user.name}</b>
                     <small className="text-ink-3 block truncate text-[13px]">{auth.user.role_label}</small>
                 </div>
-                <Link href="/settings/profile" className="text-ink-3 hover:bg-soft hover:text-ink rounded-lg p-1.5" title="Akun saya" onClick={onNavigate}>
+                <Link
+                    href="/settings/profile"
+                    className="text-ink-3 hover:bg-soft hover:text-ink rounded-lg p-1.5"
+                    title="Akun saya"
+                    onClick={onNavigate}
+                >
                     <Settings className="size-[18px]" />
                 </Link>
                 <button
@@ -128,7 +133,9 @@ function MobileBell() {
     return (
         <Link href="/notifications" className="hover:bg-soft relative rounded-lg p-2" aria-label="Notifikasi">
             <Bell className="size-6" />
-            {unread > 0 && <span className="bg-bad absolute -top-0.5 -right-0.5 rounded-full px-1.5 text-[11px] font-semibold text-white">{unread}</span>}
+            {unread > 0 && (
+                <span className="bg-bad absolute -top-0.5 -right-0.5 rounded-full px-1.5 text-[11px] font-semibold text-white">{unread}</span>
+            )}
         </Link>
     );
 }
@@ -136,7 +143,11 @@ function MobileBell() {
 function DesktopBell() {
     const { unread } = usePage<SharedData>().props;
     return (
-        <Link href="/notifications" className="bg-surface border-line hover:border-ink-3 relative grid size-10 place-items-center rounded-full border" aria-label="Notifikasi">
+        <Link
+            href="/notifications"
+            className="bg-surface border-line hover:border-ink-3 relative grid size-10 place-items-center rounded-full border"
+            aria-label="Notifikasi"
+        >
             <Bell className="size-[18px]" />
             {unread > 0 && <span className="bg-bad absolute -top-1 -right-1 rounded-full px-1.5 text-[11px] font-semibold text-white">{unread}</span>}
         </Link>
@@ -149,7 +160,7 @@ export default function ErpLayout({ children }: { children: ReactNode }) {
 
     return (
         <div className="erp-desktop min-h-screen lg:grid lg:grid-cols-[248px_1fr]">
-            <aside className="bg-surface border-line sticky top-0 hidden overflow-y-auto border-r lg:block lg:h-[125vh]">
+            <aside className="bg-surface border-line sticky top-0 hidden overflow-y-auto border-r lg:block lg:h-[calc(100vh/var(--erp-zoom))]">
                 <Sidebar />
             </aside>
 
@@ -166,7 +177,12 @@ export default function ErpLayout({ children }: { children: ReactNode }) {
                 <div className="fixed inset-0 z-40 lg:hidden">
                     <div className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />
                     <aside className="bg-surface absolute inset-y-0 left-0 w-[280px] overflow-y-auto shadow-xl">
-                        <button type="button" onClick={() => setOpen(false)} className="hover:bg-soft absolute top-4 right-3 rounded-lg p-2" aria-label="Tutup menu">
+                        <button
+                            type="button"
+                            onClick={() => setOpen(false)}
+                            className="hover:bg-soft absolute top-4 right-3 rounded-lg p-2"
+                            aria-label="Tutup menu"
+                        >
                             <X className="size-5" />
                         </button>
                         <Sidebar onNavigate={() => setOpen(false)} />

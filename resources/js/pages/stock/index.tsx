@@ -52,13 +52,19 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
     const [lines, setLines] = useState<{ product_id: number; title: string; system: number; counted: number | '' }[]>([]);
     const report = useForm<{ note: string }>({ note: '' });
 
-    const addLine = (r: Row) => setLines((ls) => (ls.some((l) => l.product_id === r.id) ? ls : [...ls, { product_id: r.id, title: r.title_latin, system: r.qty, counted: '' }]));
+    const addLine = (r: Row) =>
+        setLines((ls) =>
+            ls.some((l) => l.product_id === r.id) ? ls : [...ls, { product_id: r.id, title: r.title_latin, system: r.qty, counted: '' }],
+        );
     const pending = counts.filter((c) => c.status === 'submitted');
 
     return (
         <ErpLayout>
             <Head title="Stok Ready" />
-            <PageHeader title="Stok Ready" subtitle={`${totals.titles} judul · ${totals.units} buah di gudang Indonesia. Angka stok tidak bisa diketik — berubah hanya lewat pesanan, belanja, atau stok opname yang disetujui Owner.`}>
+            <PageHeader
+                title="Stok Ready"
+                subtitle={`${totals.titles} judul · ${totals.units} buah di gudang Indonesia. Angka stok tidak bisa diketik — berubah hanya lewat pesanan, belanja, atau stok opname yang disetujui Owner.`}
+            >
                 <Btn onClick={() => setPdfOpen(true)}>
                     <FileDown className="size-[18px]" /> Unduh PDF
                 </Btn>
@@ -79,35 +85,51 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                                     Dilaporkan {c.by} · {c.at}
                                     {c.note && ` · "${c.note}"`}
                                 </p>
-                                <table className="num mt-2 w-full text-sm">
-                                    <thead>
-                                        <tr className="text-ink-3 text-left text-[13px]">
-                                            <th className="py-1 font-medium">Kitab</th>
-                                            <th className="py-1 text-right font-medium">Sistem</th>
-                                            <th className="py-1 text-right font-medium">Fisik</th>
-                                            <th className="py-1 text-right font-medium">Selisih</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {c.lines.map((l, i) => {
-                                            const d = l.counted_qty - l.system_qty;
-                                            return (
-                                                <tr key={i} className="border-line border-t">
-                                                    <td className="py-1.5">{l.title_latin}</td>
-                                                    <td className="py-1.5 text-right">{l.system_qty}</td>
-                                                    <td className="py-1.5 text-right">{l.counted_qty}</td>
-                                                    <td className={'py-1.5 text-right font-medium ' + (d < 0 ? 'text-bad' : d > 0 ? 'text-ok' : 'text-ink-3')}>{d > 0 ? `+${d}` : d}</td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
+                                <div className="overflow-x-auto">
+                                    <table className="num mt-2 w-full text-sm">
+                                        <thead>
+                                            <tr className="text-ink-3 text-left text-[13px]">
+                                                <th className="py-1 font-medium">Kitab</th>
+                                                <th className="py-1 text-right font-medium">Sistem</th>
+                                                <th className="py-1 text-right font-medium">Fisik</th>
+                                                <th className="py-1 text-right font-medium">Selisih</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {c.lines.map((l, i) => {
+                                                const d = l.counted_qty - l.system_qty;
+                                                return (
+                                                    <tr key={i} className="border-line border-t">
+                                                        <td className="py-1.5">{l.title_latin}</td>
+                                                        <td className="py-1.5 text-right">{l.system_qty}</td>
+                                                        <td className="py-1.5 text-right">{l.counted_qty}</td>
+                                                        <td
+                                                            className={
+                                                                'py-1.5 text-right font-medium ' +
+                                                                (d < 0 ? 'text-bad' : d > 0 ? 'text-ok' : 'text-ink-3')
+                                                            }
+                                                        >
+                                                            {d > 0 ? `+${d}` : d}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
                                 {canDecide && (
                                     <div className="mt-3 flex justify-end gap-2">
-                                        <Btn size="sm" onClick={() => router.post(`/stock/counts/${c.id}/decide`, { approve: 0 }, { preserveScroll: true })}>
+                                        <Btn
+                                            size="sm"
+                                            onClick={() => router.post(`/stock/counts/${c.id}/decide`, { approve: 0 }, { preserveScroll: true })}
+                                        >
                                             Tolak
                                         </Btn>
-                                        <Btn size="sm" variant="primary" onClick={() => router.post(`/stock/counts/${c.id}/decide`, { approve: 1 }, { preserveScroll: true })}>
+                                        <Btn
+                                            size="sm"
+                                            variant="primary"
+                                            onClick={() => router.post(`/stock/counts/${c.id}/decide`, { approve: 1 }, { preserveScroll: true })}
+                                        >
                                             Setujui — samakan stok dengan fisik
                                         </Btn>
                                     </div>
@@ -119,9 +141,18 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
             )}
 
             <div className="mb-4 flex flex-wrap items-center gap-3">
-                <SearchBox value={filters.q} placeholder="Cari judul atau SKU…" onSearch={(q) => applyFilters('/stock', { q, all: filters.all ? '1' : null })} />
+                <SearchBox
+                    value={filters.q}
+                    placeholder="Cari judul atau SKU…"
+                    onSearch={(q) => applyFilters('/stock', { q, all: filters.all ? '1' : null })}
+                />
                 <label className="text-ink-2 flex items-center gap-2 text-sm">
-                    <input type="checkbox" className="size-4 accent-[var(--brand)]" checked={filters.all} onChange={(e) => applyFilters('/stock', { q: filters.q, all: e.target.checked ? '1' : null })} />
+                    <input
+                        type="checkbox"
+                        className="size-4 accent-[var(--brand)]"
+                        checked={filters.all}
+                        onChange={(e) => applyFilters('/stock', { q: filters.q, all: e.target.checked ? '1' : null })}
+                    />
                     Tampilkan juga yang stoknya 0
                 </label>
             </div>
@@ -153,7 +184,13 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                                     <span className="text-ink-2 text-[14px]">{r.title_latin}</span>
                                     <small className="text-ink-3 block text-[12px]">{r.sku}</small>
                                     {canReport && (
-                                        <Btn size="sm" variant="ghost" className="mt-1 !px-0 md:hidden" onClick={() => addLine(r)} disabled={lines.some((l) => l.product_id === r.id)}>
+                                        <Btn
+                                            size="sm"
+                                            variant="ghost"
+                                            className="mt-1 !px-0 md:hidden"
+                                            onClick={() => addLine(r)}
+                                            disabled={lines.some((l) => l.product_id === r.id)}
+                                        >
                                             {lines.some((l) => l.product_id === r.id) ? 'Ditambahkan' : 'Hitungan beda'}
                                         </Btn>
                                     )}
@@ -162,7 +199,9 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                         </td>
                         <td className="text-ink-2">{r.category ?? '—'}</td>
                         <td className="text-right">{r.weight_grams ? `${r.weight_grams} g` : <span className="text-ink-3">—</span>}</td>
-                        <td className={'font-display text-right text-lg font-semibold ' + (r.qty < 0 ? 'text-bad' : r.qty === 0 ? 'text-ink-3' : '')}>{r.qty}</td>
+                        <td className={'font-display text-right text-lg font-semibold ' + (r.qty < 0 ? 'text-bad' : r.qty === 0 ? 'text-ink-3' : '')}>
+                            {r.qty}
+                        </td>
                         {canReport && (
                             <td className="hidden text-right md:table-cell">
                                 <Btn size="sm" variant="ghost" onClick={() => addLine(r)} disabled={lines.some((l) => l.product_id === r.id)}>
@@ -176,11 +215,21 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
             {items.data.length === 0 && <p className="text-ink-3 py-10 text-center text-sm">Tidak ada kitab dengan stok.</p>}
             <Pager page={items} />
 
-            <Modal open={pdfOpen} onClose={() => setPdfOpen(false)} title="Unduh daftar stok (PDF)" description="Pilih kolom yang ingin dicetak. Cocok dibawa saat menghitung fisik.">
+            <Modal
+                open={pdfOpen}
+                onClose={() => setPdfOpen(false)}
+                title="Unduh daftar stok (PDF)"
+                description="Pilih kolom yang ingin dicetak. Cocok dibawa saat menghitung fisik."
+            >
                 <div className="grid grid-cols-2 gap-2">
                     {COLS.map((c) => (
                         <label key={c.key} className="border-line flex items-center gap-2 rounded-lg border p-2.5 text-sm">
-                            <input type="checkbox" className="size-4 accent-[var(--brand)]" checked={cols.includes(c.key)} onChange={(e) => setCols(e.target.checked ? [...cols, c.key] : cols.filter((x) => x !== c.key))} />
+                            <input
+                                type="checkbox"
+                                className="size-4 accent-[var(--brand)]"
+                                checked={cols.includes(c.key)}
+                                onChange={(e) => setCols(e.target.checked ? [...cols, c.key] : cols.filter((x) => x !== c.key))}
+                            />
                             {c.label}
                         </label>
                     ))}
@@ -198,7 +247,12 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                 </div>
             </Modal>
 
-            <Modal open={reportOpen} onClose={() => setReportOpen(false)} title="Laporkan selisih stok" description="Isi hasil hitung fisik untuk kitab yang angkanya beda. Owner yang memutuskan; stok tidak berubah sebelum disetujui.">
+            <Modal
+                open={reportOpen}
+                onClose={() => setReportOpen(false)}
+                title="Laporkan selisih stok"
+                description="Isi hasil hitung fisik untuk kitab yang angkanya beda. Owner yang memutuskan; stok tidak berubah sebelum disetujui."
+            >
                 {lines.length === 0 ? (
                     <p className="text-ink-2 text-sm">Tekan “Hitungan beda” di baris kitab pada tabel untuk menambahkannya ke laporan.</p>
                 ) : (
@@ -214,9 +268,28 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                                     inputMode="numeric"
                                     placeholder="fisik"
                                     value={l.counted}
-                                    onChange={(e) => setLines((ls) => ls.map((x) => (x.product_id === l.product_id ? { ...x, counted: e.target.value.replace(/\D/g, '') === '' ? '' : Number(e.target.value.replace(/\D/g, '')) } : x)))}
+                                    onChange={(e) =>
+                                        setLines((ls) =>
+                                            ls.map((x) =>
+                                                x.product_id === l.product_id
+                                                    ? {
+                                                          ...x,
+                                                          counted:
+                                                              e.target.value.replace(/\D/g, '') === ''
+                                                                  ? ''
+                                                                  : Number(e.target.value.replace(/\D/g, '')),
+                                                      }
+                                                    : x,
+                                            ),
+                                        )
+                                    }
                                 />
-                                <Btn size="sm" variant="ghost" onClick={() => setLines((ls) => ls.filter((x) => x.product_id !== l.product_id))} aria-label="Hapus">
+                                <Btn
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setLines((ls) => ls.filter((x) => x.product_id !== l.product_id))}
+                                    aria-label="Hapus"
+                                >
                                     <Trash2 className="size-4" />
                                 </Btn>
                             </div>
@@ -224,7 +297,12 @@ export default function Stock({ items, filters, counts, canReport, canDecide, to
                     </div>
                 )}
                 <Field label="Catatan (opsional)">
-                    <input className={inputCls} value={report.data.note} onChange={(e) => report.setData('note', e.target.value)} placeholder="mis. dihitung ulang dua kali" />
+                    <input
+                        className={inputCls}
+                        value={report.data.note}
+                        onChange={(e) => report.setData('note', e.target.value)}
+                        placeholder="mis. dihitung ulang dua kali"
+                    />
                 </Field>
                 {Object.values(report.errors)[0] && <p className="text-bad text-[13px]">{Object.values(report.errors)[0]}</p>}
                 <div className="flex justify-end gap-2">

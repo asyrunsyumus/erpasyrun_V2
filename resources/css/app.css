@@ -164,10 +164,50 @@
     animation: erp-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Tampilan desktop dikecilkan ke 80% (seperti zoom browser), HP tidak terpengaruh. */
-@media (min-width: 1024px) {
+/*
+ * Skala tampilan desktop mengikuti lebar layar (bukan satu angka untuk semua):
+ * laptop 1280-1599px tetap 80% seperti sebelumnya, layar yang lebih besar dibuat
+ * lebih besar supaya tulisan tidak mengecil, dan perangkat sentuh (tablet/HP)
+ * tidak dizoom sama sekali. Variabel --erp-zoom juga dipakai tinggi sidebar.
+ */
+.erp-desktop {
+    --erp-zoom: 1;
+}
+
+@media (min-width: 1024px) and (pointer: fine) {
     .erp-desktop {
-        zoom: 0.8;
+        --erp-zoom: 0.88;
+        zoom: var(--erp-zoom);
+    }
+}
+
+@media (min-width: 1280px) and (pointer: fine) {
+    .erp-desktop {
+        --erp-zoom: 0.8;
+    }
+}
+
+@media (min-width: 1600px) and (pointer: fine) {
+    .erp-desktop {
+        --erp-zoom: 0.9;
+    }
+}
+
+@media (min-width: 1920px) and (pointer: fine) {
+    .erp-desktop {
+        --erp-zoom: 1;
+    }
+}
+
+@media (min-width: 2560px) and (pointer: fine) {
+    .erp-desktop {
+        --erp-zoom: 1.25;
+    }
+}
+
+@media (min-width: 3200px) and (pointer: fine) {
+    .erp-desktop {
+        --erp-zoom: 1.5;
     }
 }
 
