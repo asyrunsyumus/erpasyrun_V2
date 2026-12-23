@@ -19,12 +19,34 @@ export function SideCard({ title, children }: { title: string; children: ReactNo
     );
 }
 
+/** Kartu utama halaman pengaturan: judul (h2), satu kalimat penjelasan, lalu isi. */
+export function SettingsCard({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+    return (
+        <section className="card grid gap-5">
+            <div>
+                <h2 className="text-lg font-semibold">{title}</h2>
+                {description && <p className="text-ink-2 mt-1 text-sm">{description}</p>}
+            </div>
+            {children}
+        </section>
+    );
+}
+
 /**
- * Kerangka "Akun saya", susunannya sama dengan halaman Toko & Invoice:
- * judul halaman → tab → kartu berisi judul (h2), satu kalimat penjelasan, lalu isi.
- * Di layar lebar, kartu utama di kiri dan kartu samping (`aside`) di kanan supaya ruang tidak kosong.
- * Setiap tab adalah halaman sendiri, jadi berpindah tab = membuka alamatnya.
+ * Susunan halaman pengaturan, dipakai "Akun saya" dan "Toko & Invoice":
+ * kartu utama di kiri, kartu samping (`aside`) di kanan supaya ruang tidak kosong.
+ * Di layar sempit kartu samping turun ke bawah kartu utamanya.
  */
+export function SettingsGrid({ aside, children }: { aside?: ReactNode; children: ReactNode }) {
+    return (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] xl:items-start">
+            <div className="grid max-w-2xl min-w-0 gap-4 xl:max-w-none">{children}</div>
+            {aside && <div className="grid max-w-2xl min-w-0 content-start gap-4 xl:sticky xl:top-7 xl:max-w-none">{aside}</div>}
+        </div>
+    );
+}
+
+/** Kerangka "Akun saya". Setiap tab adalah halaman sendiri, jadi berpindah tab = membuka alamatnya. */
 export default function SettingsLayout({ title, description, aside, children }: { title: string; description?: string; aside?: ReactNode; children: ReactNode }) {
     const currentPath = window.location.pathname;
 
@@ -36,16 +58,11 @@ export default function SettingsLayout({ title, description, aside, children }: 
                 <Segmented value={currentPath} options={TABS} onChange={(url) => url !== currentPath && router.get(url)} />
             </div>
 
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] xl:items-start">
-                <section className="card grid max-w-2xl gap-5 xl:max-w-none">
-                    <div>
-                        <h2 className="text-lg font-semibold">{title}</h2>
-                        {description && <p className="text-ink-2 mt-1 text-sm">{description}</p>}
-                    </div>
+            <SettingsGrid aside={aside}>
+                <SettingsCard title={title} description={description}>
                     {children}
-                </section>
-                {aside && <div className="grid max-w-2xl content-start gap-4 xl:max-w-none">{aside}</div>}
-            </div>
+                </SettingsCard>
+            </SettingsGrid>
         </div>
     );
 }

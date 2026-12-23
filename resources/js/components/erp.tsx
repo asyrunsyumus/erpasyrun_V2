@@ -166,7 +166,7 @@ export function Modal({ open, onClose, title, description, children, wide }: { o
 
 export function Field({ label, error, hint, children, className = '' }: { label: string; error?: string; hint?: ReactNode; children: ReactNode; className?: string }) {
     return (
-        <label className={'grid gap-1.5 ' + className}>
+        <label className={'grid content-start gap-1.5 ' + className}>
             <span className="text-sm font-medium">{label}</span>
             {children}
             {hint && !error && <span className="text-ink-3 text-xs">{hint}</span>}
