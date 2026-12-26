@@ -29,7 +29,7 @@ class CostCalculator
 
             if ($i->qty_from_stock > 0) {
                 $cost += (float) DB::table('stock_movements')->where('type', 'order_pick')->where('ref_type', 'order_item')->where('ref_id', $i->id)
-                    ->sum(DB::raw('-qty * unit_cost_idr'));
+                    ->get(['qty', 'unit_cost_idr'])->sum(fn ($m) => -$m->qty * $m->unit_cost_idr); // dihitung di PHP: qty bisa plus (order diubah), kolom modal unsigned
             }
 
             if ($i->qty_to_buy > 0) {

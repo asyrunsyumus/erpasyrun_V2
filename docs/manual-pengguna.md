@@ -4,7 +4,7 @@ Panduan singkat untuk setiap peran. Kamu hanya melihat menu yang menjadi tugasmu
 
 Alamat sistem: **https://asyrunsyumus.com**
 
-Terakhir diperbarui: 15 Desember 2026.
+Terakhir diperbarui: 26 Desember 2026.
 
 ---
 
@@ -105,7 +105,14 @@ Resi dibuat **Tim Gudang** lewat tombol Booking kurir (lihat bagian 5). Kamu han
    - **Everpro:** pengiriman **tidak bisa dibatalkan dari sistem**. Batalkan di web Everpro (cari nomor order), lalu di Pengaturan resi tekan **Pengiriman dibatalkan?** dan **Sudah dibatalkan di Everpro**.
    - Selama masih aktif, muncul **peringatan merah** di order, di tab Dibatalkan milik Gudang, dan di Beranda. Jangan tempel resi itu di paket.
 
-### f. Belanja Indo (supplier Indonesia)
+### f. Mengubah order
+1. Buka pesanan, lalu tekan **Ubah order**. Kamu bisa mengganti pembeli, menambah atau menghapus kitab, serta mengubah jumlah, harga, diskon, ongkir, dan catatan.
+2. Tekan **Simpan perubahan**. Stok, daftar belanja Mesir, kuota bagasi, dan tahap pesanan menyesuaikan sendiri. Harga yang diubah di sini hanya berlaku untuk order itu.
+3. Kalau order sudah **lunas** dan totalnya berubah, sistem menampilkan selisih yang perlu **ditagih** atau **dikembalikan** ke pembeli. Uangnya tetap kamu urus sendiri.
+4. Yang tidak bisa diubah: order yang sudah **Selesai** atau **Dibatalkan**, dan kitab Indo yang sudah dipesan ke supplier tetapi belum sampai. Kalau kurir sudah dibooking, batalkan bookingnya dulu sebelum mengganti kitab atau pembeli.
+5. **Kitab kosong di Mesir.** Kamu dapat notifikasi, dan order ditandai merah (**ada kitab kosong**). Order tertahan sampai kamu mengurusnya: hubungi pembeli, lalu ganti atau kurangi kitabnya lewat **Ubah order**, atau ajukan pembatalan. Semua order seperti ini ada di saringan **Kitab kosong**.
+
+### g. Belanja Indo (supplier Indonesia)
 Kitab dari toko yang namanya diawali **(Indo)** tidak dibeli Tim Mesir, tapi dipesan ke supplier di Indonesia.
 1. Buka **Belanja Indo**. Bagian **Perlu dipesan ke supplier** menampilkan pesanan lunas beserta **rekap per supplier**.
 2. Pesan ke supplier lewat WhatsApp atau telepon.
@@ -113,7 +120,7 @@ Kitab dari toko yang namanya diawali **(Indo)** tidak dibeli Tim Mesir, tapi dip
 4. Tim Gudang yang menekan **Barang sudah sampai**. Setelah itu pesanan lanjut ke **Siap packing**.
 5. Order campuran (ada kitab Mesir dan kitab Indo) baru siap packing kalau dua-duanya sudah datang.
 
-### g. Customer, Produk, dan Stok
+### h. Customer, Produk, dan Stok
 - **Customer:** tambah, ubah, atau cari pembeli. Pembeli yang sudah punya pesanan tidak bisa dihapus.
 - **Produk (Kitab):** tambah kitab baru, isi judul, penulis, kategori, berat, dan foto. **Harga hanya bisa diubah Owner** (selain lewat order, dengan batas yang dijelaskan di 3a).
 - **Tambah stok ready** (ikon di baris kitab): untuk kitab yang sudah ada fisiknya di Indonesia. Isi jumlahnya. Stok langsung bertambah dan tercatat di riwayat stok.
@@ -153,7 +160,18 @@ Tugasmu: belanja kitab sesuai daftar, lalu catat yang benar-benar kamu beli.
 ### d. Tambah stok ready
 - Tombol **+ Tambah stok ready** dipakai kalau ada kitab yang **sudah ada fisiknya di Indonesia** dan perlu dimasukkan ke stok. Pilih kitab, isi jumlah, tambahkan catatan bila perlu.
 
-### e. Riwayat
+### e. Kitab kosong atau batal dibeli
+1. Di kartu kitab, tekan **Tandai kosong** (tidak ada di toko) atau **Batal beli** (wajib isi alasan).
+2. Centang pesanan yang kena. Biasanya semuanya.
+3. Kitab keluar dari daftar belanja, **kuota bagasinya lepas otomatis**, dan Admin serta Owner diberi tahu.
+4. Kitabnya ada di bagian **Kosong atau batal dibeli** di bawah daftar. Kalau ternyata ada lagi, tekan **Kembalikan ke daftar**.
+
+### f. Pindah jadwal bagasi
+- Tab **Bagasi** menampilkan isi tiap jadwal. Centang kitab yang tidak jadi ikut, tekan **Pindahkan**, lalu pilih jadwal lain. Bisa sebelum atau sesudah kitab dibeli, selama belum diterima gudang.
+- Untuk kitab yang belum dibeli, bisa juga lewat **Pindah bagasi** di kartu kitabnya.
+- Kalau belum ada jadwal lain atau kuotanya tidak cukup, minta Owner membuat atau menambah jadwal.
+
+### g. Riwayat
 - Tab **Riwayat** menampilkan catatan belanjamu sendiri.
 
 ---
@@ -249,6 +267,7 @@ Kamu bisa melakukan semua yang dilakukan peran lain, ditambah hal-hal berikut.
 - Saat menyetujui, isi jumlah refund (isi 0 kalau belum ada uang masuk), metode, dan bukti transfer kalau ada.
 - Uang belanja Mesir tidak kembali. Aturan stok dijelaskan di bagian 3e.
 - Kalau pesanannya sudah punya resi Everpro yang aktif, ikuti peringatan merah untuk membatalkannya di web Everpro.
+- **Hapus permanen order** (hanya kamu): di halaman order tekan **Hapus permanen**, isi alasan, lalu ketik password kamu. Untuk order dobel atau salah input. Kitabnya kembali ke stok kecuali ordernya sudah Selesai, dan angkanya hilang dari Laporan. Tidak bisa dikembalikan; ringkasannya tetap ada di Log Aktivitas. Kalau pembeli hanya mundur, pakai pembatalan supaya refund tercatat.
 
 ### h. Stok Ready dan stok opname
 - Di **Laporan selisih menunggu keputusan Owner**, periksa hitungan yang dikirim Tim Gudang, lalu setujui atau tolak. Kalau disetujui, stok disesuaikan sebesar selisih yang dilaporkan.

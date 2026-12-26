@@ -55,14 +55,7 @@ class OrderService
 
             // Berat belum ada di master → wajib diisi di form order, lalu tersimpan ke master produk.
             foreach ($products as $p) {
-                if ($p->weight_grams === null) {
-                    if (empty($weights[$p->id])) {
-                        throw ValidationException::withMessages(['items' => "Isi berat \"{$p->title_latin}\" dulu — dipakai untuk kuota bagasi."]);
-                    }
-                    $p->weight_grams = $weights[$p->id];
-                    $p->save();
-                    Audit::log('product.weight_from_order', $p, ['weight_grams' => null], ['weight_grams' => $p->weight_grams]);
-                }
+                $this->ensureWeight($p, $weights[$p->id] ?? null);
             }
 
             $subtotal = 0;
@@ -215,8 +208,22 @@ class OrderService
         });
     }
 
+    /** Berat belum ada di master → wajib diisi di form order, lalu tersimpan ke master produk. */
+    public function ensureWeight(Product $p, ?int $grams): void
+    {
+        if ($p->weight_grams !== null) {
+            return;
+        }
+        if (! $grams) {
+            throw ValidationException::withMessages(['items' => "Isi berat \"{$p->title_latin}\" dulu — dipakai untuk kuota bagasi."]);
+        }
+        $p->weight_grams = $grams;
+        $p->save();
+        Audit::log('product.weight_from_order', $p, ['weight_grams' => null], ['weight_grams' => $p->weight_grams]);
+    }
+
     /** Pesanan dari stok gudang yang langsung siap packing: Tim Gudang diberi tahu supaya bisa booking kurir segera. */
-    private function notifyWarehouse(Order $order): void
+    public function notifyWarehouse(Order $order): void
     {
         $to = User::where('role', Role::Gudang->value)->where('is_active', true)->get();
         Notification::send($to, new OrderReadyToShip($order->number, $order->id));
@@ -233,7 +240,7 @@ class OrderService
     }
 
     /** Kitab dari supplier Indonesia: pesanan masuk daftar "Belanja Indo" (Admin/Owner) begitu lunas. */
-    private function openIndo(Order $order): void
+    public function openIndo(Order $order): void
     {
         if ($order->items()->sum('qty_indo') > 0) {
             DB::table('indo_purchases')->insertOrIgnore(['order_id' => $order->id, 'status' => 'to_order', 'created_at' => now(), 'updated_at' => now()]);
@@ -262,12 +269,21 @@ class OrderService
         ]);
     }
 
+    /** Nomor milik order yang dihapus permanen tidak dipakai ulang. */
+    public function reserveNumber(string $table, string $number): void
+    {
+        $key = "seq.{$table}.".substr($number, 0, -4);
+        $n = max((int) substr($number, -4), (int) DB::table('settings')->where('key', $key)->value('value'));
+        DB::table('settings')->updateOrInsert(['key' => $key], ['value' => (string) $n, 'updated_at' => now()]);
+    }
+
     /** ASY-2611-0001: prefix-tahun-bulan-urutan, urutan mulai lagi tiap bulan. */
     private function nextNumber(string $table, string $column, string $prefix): string
     {
         $stem = $prefix.'-'.now()->format('ym').'-';
         $last = DB::table($table)->where($column, 'like', $stem.'%')->lockForUpdate()->orderByDesc($column)->value($column);
-        $n = $last ? ((int) substr($last, -4)) + 1 : 1;
+        $used = (int) DB::table('settings')->where('key', "seq.{$table}.{$stem}")->value('value'); // nomor yang ordernya sudah dihapus permanen
+        $n = max($last ? (int) substr($last, -4) : 0, $used) + 1;
 
         return $stem.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
     }

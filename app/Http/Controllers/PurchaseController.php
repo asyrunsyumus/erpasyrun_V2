@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Maktabah;
+use App\Services\BaggageService;
 use App\Services\PurchaseService;
 use App\Support\Audit;
 use Illuminate\Http\RedirectResponse;
@@ -30,7 +31,7 @@ class PurchaseController extends Controller
         $rows = DB::table('purchase_needs as n')
             ->join('products as p', 'p.id', '=', 'n.product_id')
             ->leftJoin('maktabahs as m', 'm.id', '=', 'p.primary_maktabah_id')
-            ->where('n.status', 'open')
+            ->where('n.status', 'open')->whereNull('n.held_reason')
             // Kitab dari supplier Indonesia punya jalur sendiri (menu Belanja Indo), tidak ikut belanja Mesir.
             ->where(fn ($q) => $q->whereNull('m.name')->orWhere('m.name', 'not like', '(Indo)%'))
             ->groupBy('p.id', 'p.sku', 'p.title_latin', 'p.title_ar', 'p.author', 'p.photo_path', 'p.price_egp', 'p.weight_grams', 'p.primary_maktabah_id', 'm.name')
@@ -46,7 +47,10 @@ class PurchaseController extends Controller
             ->whereIn('pm.product_id', $rows->pluck('id'))->whereNull('m.deleted_at')
             ->get(['pm.product_id', 'm.name'])->groupBy('product_id');
 
+        $needs = $this->needDetails(held: false);
+
         return $rows->map(fn ($r) => [
+            'needs' => ($needs[$r->id] ?? collect())->values(),
             'product_id' => $r->id,
             'sku' => $r->sku,
             'title_latin' => $r->title_latin,
@@ -66,7 +70,119 @@ class PurchaseController extends Controller
             ->values();
     }
 
-    public function index(Request $request): Response
+    /** Rincian per pesanan (nomor saja, tanpa pembeli atau harga) + jadwal bagasinya. */
+    private function needDetails(bool $held): Collection
+    {
+        $rows = DB::table('purchase_needs as n')->join('order_items as i', 'i.id', '=', 'n.order_item_id')->join('orders as o', 'o.id', '=', 'i.order_id')
+            ->join('products as p', 'p.id', '=', 'n.product_id')->leftJoin('users as u', 'u.id', '=', 'n.held_by')
+            ->where('n.status', 'open')->whereNull('o.deleted_at')->whereNotIn('o.status', ['dibatalkan', 'menunggu_pembatalan'])
+            ->when($held, fn ($q) => $q->whereNotNull('n.held_reason'), fn ($q) => $q->whereNull('n.held_reason'))
+            ->orderBy('n.created_at')->orderBy('n.id')
+            ->get(['n.id', 'n.product_id', 'i.order_id', 'o.number', DB::raw('n.qty_needed - n.qty_fulfilled as qty'), 'n.held_reason', 'n.held_note', 'n.held_at', 'u.name as held_by', 'p.title_latin', 'p.title_ar']);
+        $loads = DB::table('baggage_load_items as li')->join('baggage_loads as l', 'l.id', '=', 'li.baggage_load_id')->join('baggage_schedules as s', 's.id', '=', 'l.baggage_schedule_id')
+            ->whereIn('l.order_id', $rows->pluck('order_id')->unique())->where('l.reserved', true)->orderBy('s.depart_date')
+            ->get(['li.id', 'li.product_id', 'l.order_id', 's.depart_date'])->groupBy(fn ($l) => $l->order_id.'-'.$l->product_id);
+
+        return $rows->map(function ($r) use ($loads) {
+            $mine = $loads[$r->order_id.'-'.$r->product_id] ?? collect();
+
+            return [
+                'id' => $r->id,
+                'product_id' => $r->product_id,
+                'title_latin' => $r->title_latin,
+                'title_ar' => $r->title_ar,
+                'number' => $r->number,
+                'qty' => (int) $r->qty,
+                'load_item_ids' => $mine->pluck('id')->values(),
+                'schedules' => $mine->map(fn ($l) => $this->shortDate($l->depart_date))->unique()->values(),
+                'reason' => $r->held_reason,
+                'note' => $r->held_note,
+                'by' => $r->held_by,
+                'at' => $r->held_at ? $this->shortDate($r->held_at) : null,
+            ];
+        })->groupBy('product_id');
+    }
+
+    private function shortDate(string $date): string
+    {
+        return \Carbon\CarbonImmutable::parse($date)->locale('id')->translatedFormat('j M Y');
+    }
+
+    /** Isi tiap jadwal bagasi yang belum seluruhnya diterima gudang, per kitab per pesanan. */
+    private function baggageContents(BaggageService $svc): Collection
+    {
+        $items = DB::table('baggage_load_items as li')->join('baggage_loads as l', 'l.id', '=', 'li.baggage_load_id')->join('orders as o', 'o.id', '=', 'l.order_id')
+            ->join('products as p', 'p.id', '=', 'li.product_id')
+            ->leftJoin('inbound_lines as inb', fn ($j) => $j->on('inb.product_id', '=', 'li.product_id')->on('inb.baggage_schedule_id', '=', 'l.baggage_schedule_id'))
+            ->where(fn ($q) => $q->where('l.reserved', true)->orWhereNull('inb.received_at'))
+            ->whereNull('o.deleted_at')->whereNotIn('o.status', ['dibatalkan', 'menunggu_pembatalan', 'selesai', 'siap_packing', 'belanja_indo', 'perjalanan_indo'])
+            ->orderBy('p.title_latin')->orderBy('o.number')
+            ->get(['li.id', 'l.baggage_schedule_id', 'li.qty', 'l.reserved', 'o.number', 'p.title_latin', 'p.title_ar', 'p.weight_grams'])->groupBy('baggage_schedule_id');
+        $restocks = DB::table('baggage_restocks as b')->join('restock_needs as r', 'r.id', '=', 'b.restock_need_id')->join('products as p', 'p.id', '=', 'r.product_id')
+            ->where('r.status', 'open')->orderBy('p.title_latin')
+            ->get(['r.id', 'b.baggage_schedule_id', 'b.weight_grams', 'p.title_latin', 'p.title_ar', DB::raw('r.qty_needed - r.qty_fulfilled as qty')])->groupBy('baggage_schedule_id');
+        $today = now()->toDateString();
+
+        return DB::table('baggage_schedules')->where('status', 'open')
+            ->where(fn ($q) => $q->where('depart_date', '>=', $today)->orWhereIn('id', $items->keys()->merge($restocks->keys())))
+            ->orderBy('depart_date')->orderBy('id')->get()
+            ->map(fn ($s) => [
+                'id' => $s->id,
+                'date' => \Carbon\CarbonImmutable::parse($s->depart_date)->locale('id')->translatedFormat('l, j F Y'),
+                'upcoming' => $s->depart_date >= $today,
+                'quota_grams' => $s->quota_grams,
+                'used_grams' => $svc->usedGrams($s->id),
+                'items' => ($items[$s->id] ?? collect())->map(fn ($i) => [
+                    'key' => "b{$i->id}", 'id' => $i->id, 'restock' => false, 'title_latin' => $i->title_latin, 'title_ar' => $i->title_ar, 'qty' => (int) $i->qty,
+                    'grams' => $i->qty * $i->weight_grams, 'for' => $i->number, 'bought' => ! $i->reserved,
+                ])->concat(($restocks[$s->id] ?? collect())->map(fn ($r) => [
+                    'key' => "r{$r->id}", 'id' => $r->id, 'restock' => true, 'title_latin' => $r->title_latin, 'title_ar' => $r->title_ar, 'qty' => (int) $r->qty,
+                    'grams' => (int) $r->weight_grams, 'for' => 'Restok gudang', 'bought' => false,
+                ]))->values(),
+            ]);
+    }
+
+    /** Tandai kitab kosong di Mesir atau batal dibeli. Kuota bagasinya lepas otomatis; Owner & Admin diberi tahu. */
+    public function hold(Request $request, PurchaseService $service): RedirectResponse
+    {
+        $d = $request->validate([
+            'need_ids' => ['array', 'max:500', 'required_without:restock_ids'],
+            'need_ids.*' => ['integer'],
+            'restock_ids' => ['array', 'max:100'],
+            'restock_ids.*' => ['integer'],
+            'reason' => ['required', Rule::in(['kosong', 'batal'])],
+            'note' => ['nullable', 'string', 'max:150', 'required_if:reason,batal'],
+        ], ['need_ids.required_without' => 'Pilih minimal satu pesanan.', 'note.required_if' => 'Tulis alasan batal dibeli.']);
+        $n = $service->hold($d['need_ids'] ?? [], $d['restock_ids'] ?? [], $d['reason'], $d['note'] ?? null, $request->user());
+        if ($n < 1) {
+            return back()->withErrors(['need_ids' => 'Tidak ada yang bisa ditandai. Mungkin sudah dibeli atau sudah ditandai orang lain; muat ulang halaman.']);
+        }
+
+        return back()->with('success', ($d['reason'] === 'kosong' ? 'Kitab ditandai kosong.' : 'Belanja kitab ini dibatalkan.').' Kuota bagasinya dilepas dan '.(empty($d['need_ids']) ? 'Owner' : 'Admin').' sudah diberi tahu.');
+    }
+
+    public function resume(Request $request, PurchaseService $service): RedirectResponse
+    {
+        $d = $request->validate(['need_ids' => ['array', 'max:500'], 'need_ids.*' => ['integer'], 'restock_ids' => ['array', 'max:100'], 'restock_ids.*' => ['integer']]);
+        $n = $service->resume($d['need_ids'] ?? [], $d['restock_ids'] ?? [], $request->user());
+
+        return $n > 0 ? back()->with('success', 'Kitab kembali ke daftar belanja.') : back()->withErrors(['need_ids' => 'Kitab ini sudah tidak ditahan. Muat ulang halaman.']);
+    }
+
+    /** Pindahkan kitab ke jadwal bagasi lain. */
+    public function move(Request $request, BaggageService $svc): RedirectResponse
+    {
+        $d = $request->validate([
+            'load_item_ids' => ['array', 'max:500'], 'load_item_ids.*' => ['integer'],
+            'restock_ids' => ['array', 'max:100'], 'restock_ids.*' => ['integer'],
+            'target_id' => ['required', 'integer'],
+        ], ['target_id.required' => 'Pilih jadwal tujuan.']);
+        $n = $svc->moveItems($d['load_item_ids'] ?? [], $d['restock_ids'] ?? [], (int) $d['target_id'], $request->user());
+
+        return back()->with('success', "{$n} kitab dipindah ke jadwal bagasi lain.");
+    }
+
+    public function index(Request $request, BaggageService $baggage): Response
     {
         $isOwner = $request->user()->isOwner();
 
@@ -96,7 +212,7 @@ class PurchaseController extends Controller
         $restocks = DB::table('restock_needs as n')->join('products as p', 'p.id', '=', 'n.product_id')
             ->leftJoin('maktabahs as m', 'm.id', '=', 'p.primary_maktabah_id')
             ->where('n.status', 'open')->orderBy('n.created_at')
-            ->get(['n.id', 'n.qty_needed', 'n.qty_fulfilled', 'p.id as product_id', 'p.sku', 'p.title_latin', 'p.title_ar', 'p.author', 'p.photo_path', 'p.price_egp', 'p.weight_grams', 'p.primary_maktabah_id', 'm.name as maktabah'])
+            ->get(['n.held_reason', 'n.held_note', 'n.id', 'n.qty_needed', 'n.qty_fulfilled', 'p.id as product_id', 'p.sku', 'p.title_latin', 'p.title_ar', 'p.author', 'p.photo_path', 'p.price_egp', 'p.weight_grams', 'p.primary_maktabah_id', 'm.name as maktabah'])
             ->map(fn ($r) => [
                 'id' => $r->id,
                 'product_id' => $r->product_id,
@@ -110,10 +226,15 @@ class PurchaseController extends Controller
                 'maktabah_id' => $r->primary_maktabah_id,
                 'maktabah' => $r->maktabah,
                 'qty' => (int) $r->qty_needed - (int) $r->qty_fulfilled,
+                'reason' => $r->held_reason,
+                'note' => $r->held_note,
             ]);
 
         return Inertia::render('purchases/index', [
-            'restocks' => $restocks->values(),
+            'restocks' => $restocks->whereNull('reason')->values(),
+            'heldRestocks' => $restocks->whereNotNull('reason')->values(),
+            'held' => $this->needDetails(held: true)->flatten(1),
+            'baggage' => $this->baggageContents($baggage),
             'products' => DB::table('products')->whereNull('deleted_at')->where('is_active', true)->orderBy('title_latin')->limit(1000)->get(['id', 'sku', 'title_latin', 'title_ar']),
             'groups' => $this->shoppingList(),
             'history' => $history,

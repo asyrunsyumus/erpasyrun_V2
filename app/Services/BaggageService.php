@@ -99,15 +99,192 @@ class BaggageService
             ->where('l.order_id', $orderId)->groupBy('li.product_id')
             ->get(['li.product_id', DB::raw('SUM(li.qty) as qty')])->pluck('qty', 'product_id');
 
+        $held = $this->heldQty($orderId);
+
         $out = [];
         foreach ($need as $n) {
-            $rem = (int) $n->qty - (int) ($got[$n->product_id] ?? 0);
+            $rem = (int) $n->qty - ($held[$n->product_id] ?? 0) - (int) ($got[$n->product_id] ?? 0);
             if ($rem > 0) {
                 $out[(int) $n->product_id] = ['qty' => $rem, 'w' => (int) $n->weight_grams];
             }
         }
 
         return $out;
+    }
+
+    /** Kitab yang ditandai kosong/batal di Mesir tidak ikut bagasi. @return array<int,int> product_id => qty */
+    private function heldQty(int $orderId): array
+    {
+        return DB::table('purchase_needs as n')->join('order_items as i', 'i.id', '=', 'n.order_item_id')
+            ->where('i.order_id', $orderId)->where('n.status', 'open')->whereNotNull('n.held_reason')
+            ->groupBy('i.product_id')->selectRaw('i.product_id, SUM(n.qty_needed - n.qty_fulfilled) as qty')
+            ->pluck('qty', 'product_id')->map(fn ($q) => (int) $q)->all();
+    }
+
+    public function hasReserved(int $orderId): bool
+    {
+        return DB::table('baggage_loads')->where('order_id', $orderId)->where('reserved', true)->exists();
+    }
+
+    /** Masih ada kitab pesanan ini yang belum dicentang Gudang? */
+    public function pendingInbound(int $orderId): bool
+    {
+        return DB::table('baggage_load_items as li')
+            ->join('baggage_loads as bl', 'bl.id', '=', 'li.baggage_load_id')
+            ->join('inbound_lines as l', fn ($j) => $j->on('l.product_id', '=', 'li.product_id')->on('l.baggage_schedule_id', '=', 'bl.baggage_schedule_id'))
+            ->where('bl.order_id', $orderId)->whereNull('l.received_at')
+            ->exists();
+    }
+
+    /** Kurangi kitab dari muatan; berat ikut turun kecuali barangnya sudah telanjur tiba. Muatan kosong dihapus. */
+    private function takeOut(object $row, int $qty, bool $keepWeight = false): void
+    {
+        $qty >= $row->qty
+            ? DB::table('baggage_load_items')->where('id', $row->id)->delete()
+            : DB::table('baggage_load_items')->where('id', $row->id)->update(['qty' => $row->qty - $qty]);
+        if ($keepWeight) {
+            return;
+        }
+        if (! DB::table('baggage_load_items')->where('baggage_load_id', $row->baggage_load_id)->exists()) {
+            DB::table('baggage_loads')->where('id', $row->baggage_load_id)->delete();
+
+            return;
+        }
+        $now = (int) DB::table('baggage_loads')->where('id', $row->baggage_load_id)->value('weight_grams');
+        DB::table('baggage_loads')->where('id', $row->baggage_load_id)->update(['weight_grams' => max(0, $now - $qty * (int) $row->weight_grams)]);
+    }
+
+    /** Muatan bagasi pesanan per kitab, jadwal terakhir dulu. */
+    private function loadRows(int $orderId): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('baggage_load_items as li')->join('baggage_loads as l', 'l.id', '=', 'li.baggage_load_id')
+            ->join('baggage_schedules as s', 's.id', '=', 'l.baggage_schedule_id')->join('products as p', 'p.id', '=', 'li.product_id')
+            ->leftJoin('inbound_lines as inb', fn ($j) => $j->on('inb.product_id', '=', 'li.product_id')->on('inb.baggage_schedule_id', '=', 'l.baggage_schedule_id'))
+            ->where('l.order_id', $orderId)->orderByDesc('l.reserved')->orderByDesc('s.depart_date')->orderByDesc('li.id')
+            ->select(['li.id', 'li.baggage_load_id', 'li.product_id', 'li.qty', 'l.reserved', 'l.baggage_schedule_id', 'p.weight_grams', 'inb.received_at']);
+    }
+
+    /** Kuota yang DIPESAN disusutkan sampai pas dengan kitab yang masih perlu dibawa (kitab dicoret, kosong, atau batal dibeli). */
+    public function trimReserved(int $orderId): void
+    {
+        $want = DB::table('order_items')->where('order_id', $orderId)->groupBy('product_id')->selectRaw('product_id, SUM(qty_to_buy) as qty')->pluck('qty', 'product_id');
+        $held = $this->heldQty($orderId);
+        $rows = $this->loadRows($orderId)->get();
+        foreach ($rows->groupBy('product_id') as $pid => $list) {
+            $excess = $list->sum('qty') - ((int) ($want[$pid] ?? 0) - ($held[$pid] ?? 0));
+            foreach ($list->where('reserved', true) as $row) {
+                if ($excess <= 0) {
+                    break;
+                }
+                $x = min($excess, (int) $row->qty);
+                $this->takeOut($row, $x);
+                $excess -= $x;
+            }
+        }
+    }
+
+    /**
+     * Kitab yang SUDAH dibeli dilepas dari pesanan: dicabut dari muatan bagasinya. Yang belum punya kuota dilepas dulu.
+     *
+     * @return list<array{qty:int, schedule_id:?int, received:bool}> posisi kitab yang dilepas
+     */
+    public function withdrawBought(int $orderId, int $productId, int $bought, int $qty): array
+    {
+        $rows = $this->loadRows($orderId)->where('li.product_id', $productId)->get();
+        $out = [];
+        $free = min($qty, max(0, $bought - (int) $rows->sum('qty')));
+        if ($free > 0) {
+            $out[] = ['qty' => $free, 'schedule_id' => null, 'received' => false];
+            $qty -= $free;
+        }
+        foreach ($rows as $row) {
+            if ($qty <= 0) {
+                break;
+            }
+            $x = min($qty, (int) $row->qty);
+            $received = ! $row->reserved && $row->received_at !== null;
+            if (! $row->reserved && ! $received) {
+                $this->addInboundItems((int) $row->baggage_schedule_id, [$productId => $x], -1);
+            }
+            $this->takeOut($row, $x, keepWeight: $received);
+            $out[] = ['qty' => $x, 'schedule_id' => (int) $row->baggage_schedule_id, 'received' => $received];
+            $qty -= $x;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Pindahkan kitab tertentu (baris muatan) dan restok ke jadwal lain. Dipakai Tim Mesir & Owner dari Belanja Mesir.
+     *
+     * @return int jumlah baris yang dipindah
+     */
+    public function moveItems(array $loadItemIds, array $restockIds, int $toId, User $user): int
+    {
+        return DB::transaction(function () use ($loadItemIds, $restockIds, $toId, $user) {
+            $to = DB::table('baggage_schedules')->where('id', $toId)->lockForUpdate()->first();
+            if (! $to || $to->status !== 'open' || $to->depart_date < now()->toDateString()) {
+                throw ValidationException::withMessages(['target_id' => 'Jadwal tujuan tidak tersedia.']);
+            }
+            $rows = DB::table('baggage_load_items as li')->join('baggage_loads as l', 'l.id', '=', 'li.baggage_load_id')->join('orders as o', 'o.id', '=', 'l.order_id')
+                ->join('products as p', 'p.id', '=', 'li.product_id')
+                ->leftJoin('inbound_lines as inb', fn ($j) => $j->on('inb.product_id', '=', 'li.product_id')->on('inb.baggage_schedule_id', '=', 'l.baggage_schedule_id'))
+                ->whereIn('li.id', $loadItemIds)->where('l.baggage_schedule_id', '!=', $toId)->whereNotIn('o.status', ['dibatalkan', 'menunggu_pembatalan', 'selesai'])
+                ->get(['li.id', 'li.baggage_load_id', 'li.product_id', 'li.qty', 'l.reserved', 'l.order_id', 'l.baggage_schedule_id', 'p.weight_grams', 'p.title_latin', 'inb.received_at']);
+            $restocks = DB::table('baggage_restocks as b')->join('restock_needs as r', 'r.id', '=', 'b.restock_need_id')
+                ->whereIn('r.id', $restockIds)->where('b.baggage_schedule_id', '!=', $toId)->get(['b.id', 'b.weight_grams', 'b.baggage_schedule_id']);
+            if ($rows->isEmpty() && $restocks->isEmpty()) {
+                throw ValidationException::withMessages(['target_id' => 'Tidak ada kitab yang perlu dipindah. Pilih jadwal lain.']);
+            }
+
+            $grams = (int) $rows->sum(fn ($r) => $r->qty * $r->weight_grams) + (int) $restocks->sum('weight_grams');
+            $left = $to->quota_grams === null ? PHP_INT_MAX : $to->quota_grams - $this->usedGrams($toId);
+            if ($grams > $left) {
+                throw ValidationException::withMessages(['target_id' => 'Kuota jadwal tujuan tidak cukup: perlu '.round($grams / 1000, 1).' kg, sisa '.round(max(0, $left) / 1000, 1).' kg.']);
+            }
+
+            foreach ($rows as $r) {
+                if (! $r->reserved && $r->received_at) {
+                    throw ValidationException::withMessages(['target_id' => "\"{$r->title_latin}\" sudah diterima gudang, jadi tidak bisa dipindah."]);
+                }
+                $load = DB::table('baggage_loads')->where('baggage_schedule_id', $toId)->where('order_id', $r->order_id)->lockForUpdate()->first();
+                if ($load && (bool) $load->reserved !== (bool) $r->reserved) {
+                    throw ValidationException::withMessages(['target_id' => "\"{$r->title_latin}\" belum bisa digabung ke jadwal itu karena pesanannya baru terbeli sebagian. Pilih jadwal lain, atau pindahkan setelah semua kitabnya terbeli."]);
+                }
+                $w = $r->qty * $r->weight_grams;
+                if (! $r->reserved) {
+                    $this->addInboundItems((int) $r->baggage_schedule_id, [$r->product_id => $r->qty], -1);
+                    $this->addInboundItems($toId, [$r->product_id => $r->qty], +1);
+                }
+                $this->takeOut($r, (int) $r->qty);
+                if ($load) {
+                    DB::table('baggage_loads')->where('id', $load->id)->update(['weight_grams' => (int) $load->weight_grams + $w]);
+                    $loadId = (int) $load->id;
+                } else {
+                    $loadId = (int) DB::table('baggage_loads')->insertGetId(['baggage_schedule_id' => $toId, 'order_id' => $r->order_id, 'weight_grams' => $w, 'reserved' => $r->reserved, 'assigned_at' => now()]);
+                }
+                $row = DB::table('baggage_load_items')->where('baggage_load_id', $loadId)->where('product_id', $r->product_id)->first();
+                $row
+                    ? DB::table('baggage_load_items')->where('id', $row->id)->update(['qty' => $row->qty + $r->qty])
+                    : DB::table('baggage_load_items')->insert(['baggage_load_id' => $loadId, 'product_id' => $r->product_id, 'qty' => $r->qty]);
+            }
+            DB::table('baggage_restocks')->whereIn('id', $restocks->pluck('id'))->update(['baggage_schedule_id' => $toId]);
+
+            $date = $this->dateLabel($toId);
+            foreach ($rows->groupBy('order_id') as $orderId => $list) {
+                $order = Order::find($orderId);
+                $titles = $list->map(fn ($r) => "\"{$r->title_latin}\" ×{$r->qty}")->implode(', ');
+                $this->orders->history($order, $order->status, $order->status, $user, mb_strimwidth("Dipindah ke jadwal bagasi {$date}: {$titles}", 0, 250, '…'));
+            }
+            $from = $rows->pluck('baggage_schedule_id')->merge($restocks->pluck('baggage_schedule_id'))->unique()->values();
+            Audit::log('baggage.move_items', null, ['schedule_ids' => $from->all()], ['schedule_id' => $toId, 'kitab' => $rows->map(fn ($r) => "{$r->title_latin} ×{$r->qty}")->implode('; '), 'restok' => $restocks->count()]);
+            foreach ([$toId, ...$from] as $sid) {
+                $this->costs->recomputeSchedule((int) $sid);
+            }
+            $this->matchWaiting($user); // kuota yang kosong di jadwal lama dipakai pesanan lain
+
+            return $rows->count() + $restocks->count();
+        });
     }
 
     /** Berat kitab pesanan yang belum punya kuota (gram). */
@@ -220,6 +397,11 @@ class BaggageService
             if ($left <= 0 || $this->remainingWeight($order->id) < 1) {
                 continue;
             }
+            // Order yang ditambah kitab saat sebagian isinya sudah di jadwal ini: tambahannya dipasang setelah dibeli,
+            // supaya muatan yang sudah jalan tidak tercampur kuota yang baru dipesan.
+            if (DB::table('baggage_loads')->where('baggage_schedule_id', $scheduleId)->where('order_id', $order->id)->where('reserved', false)->exists()) {
+                continue;
+            }
             $r = $this->allocate($scheduleId, $order, $left, true);
             if ($r['placed'] > 0) {
                 $this->orders->history($order, $order->status, $order->status, $user, ($r['complete'] ? 'Kuota bagasi dipesan' : 'Sebagian kuota bagasi dipesan').' untuk jadwal '.$date);
@@ -227,7 +409,7 @@ class BaggageService
         }
 
         // 3. Restok gudang yang belum punya kuota.
-        $needs = DB::table('restock_needs as r')->where('r.status', 'open')
+        $needs = DB::table('restock_needs as r')->where('r.status', 'open')->whereNull('r.held_reason')
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('baggage_restocks')->whereColumn('baggage_restocks.restock_need_id', 'r.id'))
             ->orderBy('r.id')->get(['r.id', 'r.product_id', 'r.qty_needed', 'r.qty_fulfilled']);
         foreach ($needs as $need) {

@@ -1,11 +1,28 @@
-import { Btn, Field, inputCls, Modal, PageHeader, Segmented } from '@/components/erp';import { AddStockModal } from '@/components/add-stock';
+import { AddStockModal } from '@/components/add-stock';
+import { Btn, ErrorBanner, Field, inputCls, Modal, PageHeader, Segmented } from '@/components/erp';
+import { BaggageTab, HoldModal, MoveModal, type BaggageSchedule, type HoldTarget, type MoveTarget } from '@/components/purchase-actions';
 import ErpLayout from '@/layouts/erp-layout';
 import { rupiah } from '@/lib/format';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { BookOpen, FileDown, Pencil, Plus, Store } from 'lucide-react';
 import { useState } from 'react';
 
+export interface NeedDetail {
+    id: number;
+    product_id: number;
+    title_latin: string;
+    title_ar: string | null;
+    number: string;
+    qty: number;
+    load_item_ids: number[];
+    schedules: string[];
+    reason: 'kosong' | 'batal' | null;
+    note: string | null;
+    by: string | null;
+    at: string | null;
+}
 interface NeedItem {
+    needs?: NeedDetail[];
     product_id: number;
     sku: string;
     title_latin: string;
@@ -74,11 +91,34 @@ function Photo({ id, has, size = 'lg' }: { id: number; has: boolean; size?: 'lg'
 
 type BuyForm = { product_id: number; maktabah_id: number | ''; qty: number | ''; price_egp: number | ''; rate: number | ''; purchased_at: string };
 
-export default function Purchases({ groups, history, maktabahs, defaultRate, isOwner, today, restocks, products }: Props & { restocks: (NeedItem & { id: number })[]; products: { id: number; sku: string; title_latin: string; title_ar: string | null }[] }) {
+export default function Purchases({
+    groups,
+    history,
+    maktabahs,
+    defaultRate,
+    isOwner,
+    today,
+    restocks,
+    products,
+    held,
+    heldRestocks,
+    baggage,
+}: Props & {
+    restocks: (NeedItem & { id: number })[];
+    held: NeedDetail[];
+    heldRestocks: (NeedItem & { id: number; reason: 'kosong' | 'batal'; note: string | null })[];
+    baggage: BaggageSchedule[];
+    products: { id: number; sku: string; title_latin: string; title_ar: string | null }[];
+}) {
     const [restockOpen, setRestockOpen] = useState(false);
     const [addStockOpen, setAddStockOpen] = useState(false);
     const restockForm = useForm({ product_id: '' as number | '', qty: '' as number | '' });
-    const [tab, setTab] = useState<'daftar' | 'riwayat'>('daftar');
+    const [tab, setTab] = useState<'daftar' | 'bagasi' | 'riwayat'>('daftar');
+    const { errors } = usePage().props as { errors: Record<string, string> };
+    const [holding, setHolding] = useState<HoldTarget | null>(null);
+    const [moving, setMoving] = useState<MoveTarget | null>(null);
+    const heldCount = held.length + heldRestocks.length;
+    const scheduleOfRestock = (id: number) => baggage.find((s) => s.items.some((i) => i.restock && i.id === id));
     const [buying, setBuying] = useState<{ item?: NeedItem; history?: HistoryRow } | null>(null);
     const [egpText, setEgpText] = useState('');
     const [rateText, setRateText] = useState('');
@@ -117,7 +157,12 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                 title="Belanja Mesir"
                 subtitle={isOwner ? 'Kitab yang perlu dibeli di Mesir, dikelompokkan per maktabah.' : 'Belanja sesuai daftar, lalu catat yang benar-benar Anda beli — satu per satu.'}
             >
-                <a href="/purchases/print" target="_blank" rel="noopener" className="border-line hover:border-ink-3 inline-flex h-[42px] items-center gap-2 rounded-[10px] border px-[18px] font-medium">
+                <a
+                    href="/purchases/print"
+                    target="_blank"
+                    rel="noopener"
+                    className="border-line hover:border-ink-3 inline-flex h-[42px] items-center gap-2 rounded-[10px] border px-[18px] font-medium"
+                >
                     <FileDown className="size-[18px]" /> Export PDF
                 </a>
             </PageHeader>
@@ -127,6 +172,7 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                     value={tab}
                     options={[
                         { value: 'daftar', label: `Daftar belanja (${totalItems})` },
+                        { value: 'bagasi', label: 'Bagasi' },
                         { value: 'riwayat', label: 'Riwayat' },
                     ]}
                     onChange={setTab}
@@ -146,6 +192,10 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                     )}
                 </span>
             </div>
+
+            {!holding && !moving && <ErrorBanner message={errors.need_ids} />}
+
+            {tab === 'bagasi' && <BaggageTab schedules={baggage} onMove={setMoving} />}
 
             {tab === 'daftar' && (
                 <section className="card mb-5">
@@ -169,6 +219,31 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                                         {r.title_ar && <span className="ar block text-left">{r.title_ar}</span>}
                                         <span className="text-ink-2 text-[14px]">{r.title_latin}</span>
                                         {r.maktabah && <span className="text-ink-3 block text-[12px]">{r.maktabah}</span>}
+                                        <div className="mt-1 flex flex-wrap gap-x-3 text-[13px] font-medium">
+                                            <button
+                                                type="button"
+                                                className="text-bad hover:underline"
+                                                onClick={() => setHolding({ title: r.title_latin, reason: 'kosong', needs: [], restockId: r.id })}
+                                            >
+                                                Kosong
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="text-ink-2 hover:underline"
+                                                onClick={() => setHolding({ title: r.title_latin, reason: 'batal', needs: [], restockId: r.id })}
+                                            >
+                                                Batal beli
+                                            </button>
+                                            {scheduleOfRestock(r.id) && (
+                                                <button
+                                                    type="button"
+                                                    className="text-brand hover:underline"
+                                                    onClick={() => setMoving({ title: r.title_latin, loadItemIds: [], restockIds: [r.id], from: [scheduleOfRestock(r.id)!.id] })}
+                                                >
+                                                    Pindah bagasi
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                     <span className="font-display num text-lg font-semibold">{r.qty}</span>
                                     <Btn size="sm" variant="primary" onClick={() => openBuy({ ...r, alternates: [], orders: 0, waiting_days: 0 } as NeedItem)}>
@@ -207,6 +282,9 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                                                 <span className="text-ink-2 text-[14px]">{it.title_latin}</span>
                                                 {it.author && <span className="text-ink-3 text-[13px]">{it.author}</span>}
                                                 {it.alternates.length > 0 && <span className="text-ink-3 mt-1 text-[13px]">Toko cadangan: {it.alternates.join(', ')}</span>}
+                                                {(it.needs ?? []).some((n) => n.schedules.length > 0) && (
+                                                    <span className="text-ink-3 mt-1 text-[13px]">Bagasi: {[...new Set((it.needs ?? []).flatMap((n) => n.schedules))].join(', ')}</span>
+                                                )}
                                                 {it.waiting_days >= 3 && <span className="text-warn mt-1 text-[13px] font-medium">Menunggu {it.waiting_days} hari</span>}
                                                 <div className="mt-auto flex items-end gap-3 pt-2">
                                                     <div>
@@ -217,6 +295,39 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                                                         Beli
                                                     </Btn>
                                                 </div>
+                                                <div className="border-line mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t pt-2.5 text-[13px] font-medium">
+                                                    <button
+                                                        type="button"
+                                                        className="text-bad py-0.5 hover:underline"
+                                                        onClick={() => setHolding({ title: it.title_latin, reason: 'kosong', needs: it.needs ?? [] })}
+                                                    >
+                                                        Tandai kosong
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="text-ink-2 py-0.5 hover:underline"
+                                                        onClick={() => setHolding({ title: it.title_latin, reason: 'batal', needs: it.needs ?? [] })}
+                                                    >
+                                                        Batal beli
+                                                    </button>
+                                                    {(it.needs ?? []).some((n) => n.load_item_ids.length > 0) && (
+                                                        <button
+                                                            type="button"
+                                                            className="text-brand py-0.5 hover:underline"
+                                                            onClick={() => {
+                                                                const ids = (it.needs ?? []).flatMap((n) => n.load_item_ids);
+                                                                setMoving({
+                                                                    title: it.title_latin,
+                                                                    loadItemIds: ids,
+                                                                    restockIds: [],
+                                                                    from: baggage.filter((s) => s.items.some((x) => !x.restock && ids.includes(x.id))).map((s) => s.id),
+                                                                });
+                                                            }}
+                                                        >
+                                                            Pindah bagasi
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </div>
                                         </article>
                                     ))}
@@ -225,6 +336,51 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                         ))}
                     </div>
                 ))}
+
+            {tab === 'daftar' && heldCount > 0 && (
+                <section className="card mt-5">
+                    <h2 className="font-display text-lg font-semibold">Kosong atau batal dibeli ({heldCount})</h2>
+                    <p className="text-ink-3 mb-3 text-sm">Tidak ikut daftar belanja dan bagasi. Kalau kitabnya ada lagi, kembalikan ke daftar.</p>
+                    <div className="divide-line grid divide-y">
+                        {[
+                            ...held.map((h) => ({
+                                key: `n${h.id}`,
+                                title: h.title_latin,
+                                ar: h.title_ar,
+                                qty: h.qty,
+                                info: [`Order ${h.number}`, h.by && h.at && `${h.by}, ${h.at}`],
+                                reason: h.reason,
+                                note: h.note,
+                                data: { need_ids: [h.id] } as Record<string, number[]>,
+                            })),
+                            ...heldRestocks.map((r) => ({
+                                key: `r${r.id}`,
+                                title: r.title_latin,
+                                ar: r.title_ar,
+                                qty: r.qty,
+                                info: ['Restok gudang'],
+                                reason: r.reason,
+                                note: r.note,
+                                data: { restock_ids: [r.id] } as Record<string, number[]>,
+                            })),
+                        ].map((h) => (
+                            <div key={h.key} className="flex flex-wrap items-center gap-3 py-2.5">
+                                <div className="min-w-[200px] flex-1">
+                                    {h.ar && <span className="ar block text-left">{h.ar}</span>}
+                                    <span className="text-[14px]">
+                                        {h.title} <b className="num font-medium">×{h.qty}</b>
+                                    </span>
+                                    <small className="text-ink-3 num block text-[13px]">{[...h.info, h.note].filter(Boolean).join(' · ')}</small>
+                                </div>
+                                <span className="bg-bad-soft text-bad rounded-full px-2.5 py-0.5 text-[12px] font-medium">{h.reason === 'kosong' ? 'Kosong' : 'Batal dibeli'}</span>
+                                <Btn size="sm" onClick={() => router.post('/purchases/resume', h.data, { preserveScroll: true })}>
+                                    Kembalikan ke daftar
+                                </Btn>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            )}
 
             {tab === 'riwayat' && (
                 <div className="card overflow-x-auto !p-0">
@@ -272,17 +428,27 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                         </tbody>
                     </table>
                     {history.length === 0 && <p className="text-ink-3 py-12 text-center text-sm">Belum ada catatan belanja.</p>}
-                    {!isOwner && history.length > 0 && <p className="text-ink-3 border-line border-t px-4 py-3 text-[13px]">Catatan yang sudah disimpan tidak bisa diubah. Bila salah ketik, hubungi Owner.</p>}
+                    {!isOwner && history.length > 0 && (
+                        <p className="text-ink-3 border-line border-t px-4 py-3 text-[13px]">Catatan yang sudah disimpan tidak bisa diubah. Bila salah ketik, hubungi Owner.</p>
+                    )}
                 </div>
             )}
 
+            {holding && <HoldModal target={holding} onClose={() => setHolding(null)} />}
+            {moving && <MoveModal target={moving} schedules={baggage} onClose={() => setMoving(null)} />}
             <AddStockModal open={addStockOpen} onClose={() => setAddStockOpen(false)} products={products} isOwner={isOwner} />
             <Modal open={restockOpen} onClose={() => setRestockOpen(false)} title="Tambah restok gudang" description="Stok yang ingin diisi dari Mesir. Tim Mesir akan melihatnya di daftar belanja.">
                 <form
                     className="grid gap-4"
                     onSubmit={(e) => {
                         e.preventDefault();
-                        restockForm.post('/purchases/restock', { preserveScroll: true, onSuccess: () => { setRestockOpen(false); restockForm.reset(); } });
+                        restockForm.post('/purchases/restock', {
+                            preserveScroll: true,
+                            onSuccess: () => {
+                                setRestockOpen(false);
+                                restockForm.reset();
+                            },
+                        });
                     }}
                 >
                     <Field label="Kitab" error={restockForm.errors.product_id}>
@@ -296,7 +462,13 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                         </select>
                     </Field>
                     <Field label="Jumlah yang ingin diisi" error={restockForm.errors.qty}>
-                        <input className={inputCls + ' num'} inputMode="numeric" required value={restockForm.data.qty} onChange={(e) => restockForm.setData('qty', e.target.value.replace(/\D/g, '') === '' ? '' : Number(e.target.value.replace(/\D/g, '')))} />
+                        <input
+                            className={inputCls + ' num'}
+                            inputMode="numeric"
+                            required
+                            value={restockForm.data.qty}
+                            onChange={(e) => restockForm.setData('qty', e.target.value.replace(/\D/g, '') === '' ? '' : Number(e.target.value.replace(/\D/g, '')))}
+                        />
                     </Field>
                     <div className="flex justify-end gap-2">
                         <Btn type="button" onClick={() => setRestockOpen(false)}>
@@ -386,11 +558,15 @@ export default function Purchases({ groups, history, maktabahs, defaultRate, isO
                     <div className="bg-soft num text-ink-2 rounded-xl p-3 text-sm">
                         Total ≈ <b className="text-ink">EGP {(Number(form.data.qty || 0) * (Number(form.data.price_egp || 0) / 100)).toLocaleString('id-ID', { maximumFractionDigits: 2 })}</b> ·{' '}
                         <b className="text-ink">{rupiah(estIdr)}</b>
-                        {buying?.item && Number(form.data.qty || 0) > buying.item.qty && <span className="block pt-1">Kelebihan {Number(form.data.qty) - buying.item.qty} buah akan masuk stok Indonesia.</span>}
+                        {buying?.item && Number(form.data.qty || 0) > buying.item.qty && (
+                            <span className="block pt-1">Kelebihan {Number(form.data.qty) - buying.item.qty} buah akan masuk stok Indonesia.</span>
+                        )}
                         {buying?.item && Number(form.data.qty || 0) > 0 && Number(form.data.qty) < buying.item.qty && (
                             <span className="text-warn block pt-1">Masih kurang {buying.item.qty - Number(form.data.qty)} buah — tetap di daftar, Owner diberi tahu otomatis.</span>
                         )}
-                        {priceDiffers && <span className="text-gold-ink block pt-1">Harga berbeda dari yang tersimpan (EGP {egpToText(buying!.item!.price_egp)}) — harga di Master Produk akan diperbarui.</span>}
+                        {priceDiffers && (
+                            <span className="text-gold-ink block pt-1">Harga berbeda dari yang tersimpan (EGP {egpToText(buying!.item!.price_egp)}) — harga di Master Produk akan diperbarui.</span>
+                        )}
                     </div>
 
                     {!isOwner && <p className="text-ink-3 -mt-1 text-[13px]">Periksa dua kali sebelum menyimpan. Setelah disimpan, hanya Owner yang bisa membetulkan.</p>}

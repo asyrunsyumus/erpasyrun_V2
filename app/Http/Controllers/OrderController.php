@@ -6,6 +6,7 @@ use App\Enums\OrderStatus;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Product;
+use App\Services\OrderEditService;
 use App\Services\OrderService;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
@@ -29,11 +30,13 @@ class OrderController extends Controller
         $items = Order::query()
             ->with(['customer:id,name,type', 'label:id,order_id'])
             ->withSum('items', 'qty')
+            ->withCount(['items as held_count' => fn ($i) => $i->whereHas('need', fn ($n) => $n->where('status', 'open')->whereNotNull('held_reason'))])
             ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('number', 'like', "%{$q}%")
                 ->orWhereHas('customer', fn ($c) => $c->withTrashed()->where('name', 'like', "%{$q}%"))))
             ->when($status && OrderStatus::tryFrom($status), fn ($w) => $w->where('status', $status))
             ->when($status === 'aktif', fn ($w) => $w->whereNotIn('status', ['selesai', 'dibatalkan']))
             ->when($payment === 'belum', fn ($w) => $w->where('payment_status', '!=', 'paid')->where('status', '!=', 'dibatalkan'))
+            ->when($payment === 'kosong', fn ($w) => $w->whereNotIn('status', ['selesai', 'dibatalkan', 'menunggu_pembatalan'])->whereHas('items.need', fn ($n) => $n->where('status', 'open')->whereNotNull('held_reason')))
             ->when($payment === 'tanpa_resi', fn ($w) => $w->whereNotIn('status', ['selesai', 'dibatalkan'])->whereDoesntHave('label'))
             ->latest('id')
             ->paginate(25)
@@ -50,6 +53,7 @@ class OrderController extends Controller
                 'total' => $o->total,
                 'qty' => (int) $o->items_sum_qty,
                 'has_label' => (bool) $o->label,
+                'held' => $o->held_count > 0 && ! in_array($o->status, [OrderStatus::Selesai, OrderStatus::Dibatalkan, OrderStatus::MenungguPembatalan], true),
                 'created_at' => $o->created_at->locale('id')->translatedFormat('j M Y'),
             ]);
 
@@ -65,6 +69,76 @@ class OrderController extends Controller
         $shipping = app(\App\Services\ShippingService::class);
 
         return Inertia::render('orders/create', ['shipping_enabled' => $shipping->enabled(), 'shipping_provider' => $shipping->driver()->label()]);
+    }
+
+    /** Form yang sama dengan Order baru, terisi isi order yang sekarang. */
+    public function edit(Order $order): Response|RedirectResponse
+    {
+        if (! OrderEditService::editable($order->status)) {
+            return redirect()->route('orders.show', $order)->withErrors(['order' => 'Pesanan ini sudah selesai atau sedang/sudah dibatalkan, jadi tidak bisa diubah.']);
+        }
+        $order->load(['customer', 'items.product.stock', 'items.need']);
+        $shipping = app(\App\Services\ShippingService::class);
+
+        return Inertia::render('orders/create', [
+            'shipping_enabled' => $shipping->enabled(),
+            'shipping_provider' => $shipping->driver()->label(),
+            'order' => [
+                'id' => $order->id,
+                'number' => $order->number,
+                'paid' => $order->payment_status === 'paid',
+                'booked' => $shipping->activeShipment($order) !== null,
+                'channel' => $order->channel,
+                'customer' => $order->customer->only('id', 'code', 'name', 'type', 'city', 'phone'),
+                'shipping_fee' => $order->shipping_fee,
+                'discount' => $order->discount,
+                'total' => $order->total,
+                'notes' => $order->notes,
+                'courier' => $order->courier_label,
+                'lines' => $order->items->map(fn ($i) => [
+                    'id' => $i->product_id,
+                    'sku' => $i->product->sku,
+                    'title_latin' => $i->product->title_latin,
+                    'title_ar' => $i->product->title_ar,
+                    'has_photo' => (bool) $i->product->photo_path,
+                    'weight_grams' => $i->product->weight_grams,
+                    'price' => $i->unit_price,
+                    'stock' => max(0, (int) ($i->product->stock?->qty ?? 0)),
+                    'qty' => $i->qty,
+                    'held' => $i->need?->status === 'open' ? $i->need->held_reason : null,
+                ]),
+            ],
+        ]);
+    }
+
+    public function update(Request $request, Order $order, OrderEditService $svc): RedirectResponse
+    {
+        $data = $request->validate($this->rules() + [
+            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->where(fn ($q) => $q->whereNull('deleted_at')->orWhere('id', $order->customer_id))],
+        ], $this->messages());
+
+        $old = (int) $order->total;
+        $new = $svc->update($order, [...$data, 'shipping_fee' => $data['shipping_fee'] ?? 0, 'discount' => $data['discount'] ?? 0], $request->user());
+        $diff = (int) $new->total - $old;
+        $msg = "Order {$order->number} diperbarui.";
+        if ($diff !== 0 && $new->payment_status === 'paid') {
+            $rp = 'Rp '.number_format(abs($diff), 0, ',', '.');
+            $msg .= $diff > 0 ? " Order ini sudah lunas: tagih kekurangan {$rp} ke pembeli." : " Order ini sudah lunas: kembalikan kelebihan {$rp} ke pembeli.";
+        }
+
+        return redirect()->route('orders.show', $order)->with('success', $msg);
+    }
+
+    /** Hanya Owner (route), wajib ketik ulang password sendiri. */
+    public function destroy(Request $request, Order $order, OrderEditService $svc): RedirectResponse
+    {
+        $d = $request->validate([
+            'password' => ['required', 'current_password'],
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], ['password.required' => 'Isi password Anda.', 'password.current_password' => 'Password Anda salah.', 'reason.required' => 'Tulis alasan menghapus.', 'reason.min' => 'Alasan terlalu singkat.']);
+        $svc->purge($order, $d['reason'], $request->user());
+
+        return redirect()->route('orders.index')->with('success', "Order {$order->number} dihapus permanen. Salinan ringkasnya ada di Log Aktivitas.");
     }
 
     /** Pencarian customer untuk form order. */
@@ -140,13 +214,10 @@ class OrderController extends Controller
         return response()->json(['id' => $p->id, 'sku' => $p->sku], 201);
     }
 
-    public function store(Request $request, OrderService $orders): RedirectResponse
+    /** Aturan isian yang sama untuk order baru dan ubah order. */
+    private function rules(): array
     {
-        $data = $request->validate([
-            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->whereNull('deleted_at')],
-            'channel' => ['required', Rule::in(['whatsapp', 'shopee'])],
-            // Form tidak lagi memilih pembayaran: WhatsApp selalu "belum bayar" sampai dikonfirmasi lunas.
-            'payment_status' => ['nullable', Rule::in(['unpaid', 'trusted', 'paid'])],
+        return [
             'shipping_fee' => ['nullable', 'integer', 'min:0'],
             // Ekspedisi yang dipilih dari cek ongkir; dipakai Tim Gudang saat booking resi.
             'courier_company' => ['nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9_.:\-]+$/', 'required_with:courier_type'],
@@ -161,10 +232,25 @@ class OrderController extends Controller
             'items.*.weight_grams' => ['nullable', 'integer', 'min:1', 'max:50000'],
             // Harga jual boleh diubah saat input order; harga terbaru tersimpan ke master produk.
             'items.*.unit_price' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
-        ], [
+        ];
+    }
+
+    private function messages(): array
+    {
+        return [
             'customer_id.required' => 'Pilih pembeli dulu.',
             'items.required' => 'Tambahkan minimal satu kitab.',
-        ]);
+        ];
+    }
+
+    public function store(Request $request, OrderService $orders): RedirectResponse
+    {
+        $data = $request->validate($this->rules() + [
+            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->whereNull('deleted_at')],
+            'channel' => ['required', Rule::in(['whatsapp', 'shopee'])],
+            // Form tidak lagi memilih pembayaran: WhatsApp selalu "belum bayar" sampai dikonfirmasi lunas.
+            'payment_status' => ['nullable', Rule::in(['unpaid', 'trusted', 'paid'])],
+        ], $this->messages());
 
         $order = $orders->create([
             ...$data,
@@ -178,7 +264,7 @@ class OrderController extends Controller
 
     public function show(Request $request, Order $order): Response
     {
-        $order->load(['customer', 'creator:id,name', 'items.product', 'invoice', 'label.uploader:id,name', 'histories.user:id,name']);
+        $order->load(['customer', 'creator:id,name', 'items.product', 'items.need', 'invoice', 'label.uploader:id,name', 'histories.user:id,name']);
         $isOwner = $request->user()->isOwner();
 
         $steps = [];
@@ -263,6 +349,7 @@ class OrderController extends Controller
                     'line_total' => $i->line_total,
                     'qty_from_stock' => $i->qty_from_stock,
                     'qty_to_buy' => $i->qty_to_buy,
+                    'held' => $i->need?->status === 'open' && $i->need->held_reason ? ['reason' => $i->need->held_reason, 'note' => $i->need->held_note, 'qty' => $i->need->qty_needed - $i->need->qty_fulfilled] : null,
                 ]),
                 'histories' => $order->histories->map(fn ($h) => [
                     'at' => $h->created_at->locale('id')->translatedFormat('j M, H.i'),
@@ -275,6 +362,8 @@ class OrderController extends Controller
             'can' => [
                 'mark_paid' => $order->payment_status !== 'paid' && ! in_array($current, [OrderStatus::Dibatalkan, OrderStatus::MenungguPembatalan], true),
                 'upload_label' => ! in_array($current, [OrderStatus::Selesai, OrderStatus::Dibatalkan], true),
+                'edit' => OrderEditService::editable($current),
+                'purge' => $isOwner,
                 'cancel' => ! in_array($current, [OrderStatus::Selesai, OrderStatus::Dibatalkan, OrderStatus::MenungguPembatalan], true),
             ],
         ]);

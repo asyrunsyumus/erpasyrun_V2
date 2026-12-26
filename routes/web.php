@@ -82,6 +82,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('orders/lookup/customers', [OrderController::class, 'lookupCustomers'])->name('orders.lookup.customers');
         Route::get('orders/lookup/products', [OrderController::class, 'lookupProducts'])->name('orders.lookup.products');
         Route::get('orders/{order}', [OrderController::class, 'show'])->whereNumber('order')->name('orders.show');
+        Route::get('orders/{order}/edit', [OrderController::class, 'edit'])->whereNumber('order')->name('orders.edit');
+        Route::put('orders/{order}', [OrderController::class, 'update'])->whereNumber('order')->middleware('throttle:30,1')->name('orders.update');
         Route::post('orders/{order}/paid', [OrderController::class, 'markPaid'])->name('orders.paid');
         Route::post('orders/{order}/label', [OrderController::class, 'uploadLabel'])->name('orders.label.upload');
         Route::get('orders/{order}/invoice', [OrderController::class, 'invoice'])->name('orders.invoice');
@@ -100,6 +102,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('imports/{import}/confirm', [ImportController::class, 'confirm'])->whereNumber('import')->name('imports.confirm');
     });
     Route::middleware('role:owner')->group(function () {
+        Route::delete('orders/{order}', [OrderController::class, 'destroy'])->whereNumber('order')->middleware('throttle:10,1')->name('orders.destroy');
         Route::delete('customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
         Route::delete('products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
     });
@@ -114,6 +117,9 @@ Route::middleware(['auth'])->group(function () {
         Route::get('purchases', [PurchaseController::class, 'index'])->name('purchases.index');
         Route::get('purchases/print', [PurchaseController::class, 'print'])->name('purchases.print');
         Route::post('purchases', [PurchaseController::class, 'store'])->middleware('throttle:60,1')->name('purchases.store');
+        Route::post('purchases/hold', [PurchaseController::class, 'hold'])->middleware('throttle:60,1')->name('purchases.hold');
+        Route::post('purchases/resume', [PurchaseController::class, 'resume'])->middleware('throttle:60,1')->name('purchases.resume');
+        Route::post('purchases/move', [PurchaseController::class, 'move'])->middleware('throttle:60,1')->name('purchases.move');
     });
     Route::middleware('role:owner')->group(function () {
         Route::put('purchases/{purchase}', [PurchaseController::class, 'update'])->whereNumber('purchase')->name('purchases.update');

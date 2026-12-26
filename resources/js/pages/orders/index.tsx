@@ -17,6 +17,7 @@ interface Row {
     total: number;
     qty: number;
     has_label: boolean;
+    held: boolean;
     created_at: string;
 }
 interface Props {
@@ -31,6 +32,7 @@ export default function OrdersIndex({ items, filters, statuses }: Props) {
         { label: 'Aktif', status: 'aktif', payment: null },
         { label: 'Belum bayar', status: 'aktif', payment: 'belum' },
         { label: 'Belum ada resi', status: 'aktif', payment: 'tanpa_resi' },
+        { label: 'Kitab kosong', status: 'aktif', payment: 'kosong' },
         { label: 'Semua', status: '', payment: null },
     ];
 
@@ -45,7 +47,7 @@ export default function OrdersIndex({ items, filters, statuses }: Props) {
 
             <div className="mb-4 flex flex-wrap gap-3">
                 <SearchBox value={filters.q} placeholder="Cari nomor order atau nama pembeli…" onSearch={(q) => set({ q })} />
-                <div className="bg-surface border-line flex h-[42px] items-center gap-0.5 rounded-[10px] border p-1">
+                <div className="bg-surface border-line flex h-[42px] max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] border p-1">
                     {quick.map((f) => {
                         const on = (filters.status ?? '') === f.status && (filters.payment ?? null) === f.payment;
                         return (
@@ -96,6 +98,7 @@ export default function OrdersIndex({ items, filters, statuses }: Props) {
                             <small className="text-ink-3 block text-[13px]">
                                 {o.created_at} · {o.channel === 'shopee' ? 'Shopee' : 'WhatsApp'}
                                 {!o.has_label && o.status !== 'selesai' && o.status !== 'dibatalkan' && <span className="text-warn"> · belum ada resi</span>}
+                                {o.held && <span className="text-bad font-medium"> · ada kitab kosong</span>}
                             </small>
                         </td>
                         <td>

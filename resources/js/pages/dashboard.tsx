@@ -56,7 +56,7 @@ const TONE: Record<Tone, { card: string; chip: string; num: string }> = {
 };
 function taskTone(title: string): Tone {
     const t = title.toLowerCase();
-    if (t.includes('pembatalan')) return 'bad';
+    if (t.includes('pembatalan') || t.includes('kosong')) return 'bad';
     if (t.includes('menunggu jadwal')) return 'gold';
     if (t.includes('diterima') || t.includes('kiriman')) return 'warn';
     if (t.includes('stok')) return 'ok';

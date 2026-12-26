@@ -104,6 +104,19 @@ class DashboardController extends Controller
             ];
         }
 
+        if (in_array($role, [Role::Owner, Role::Admin], true)) {
+            $tasks[] = [
+                'count' => DB::table('purchase_needs as n')->join('order_items as i', 'i.id', '=', 'n.order_item_id')->join('orders as o', 'o.id', '=', 'i.order_id')
+                    ->where('n.status', 'open')->whereNotNull('n.held_reason')->whereNull('o.deleted_at')->whereNotIn('o.status', ['selesai', 'dibatalkan', 'menunggu_pembatalan'])
+                    ->distinct('o.id')->count('o.id'),
+                'title' => 'Order tertahan: kitab kosong di Mesir',
+                'detail' => 'Ubah ordernya atau ajukan pembatalan',
+                'action' => 'Lihat order',
+                'href' => '/orders?payment=kosong',
+                'urgent' => true,
+            ];
+        }
+
         if ($role === Role::Admin) {
             $tasks[] = [
                 'count' => DB::table('orders')->whereNull('deleted_at')->where('payment_status', 'unpaid')->where('channel', 'whatsapp')->whereNot('status', 'dibatalkan')->count(),
@@ -123,7 +136,7 @@ class DashboardController extends Controller
         }
 
         if (in_array($role, [Role::Owner, Role::Mesir], true)) {
-            $open = DB::table('purchase_needs')->where('status', 'open');
+            $open = DB::table('purchase_needs')->where('status', 'open')->whereNull('held_reason');
             $tasks[] = [
                 'count' => (clone $open)->distinct('product_id')->count('product_id'),
                 'title' => $role === Role::Mesir ? 'Kitab yang perlu dibeli' : 'Belanja Mesir belum terpenuhi',

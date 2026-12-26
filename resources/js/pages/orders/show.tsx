@@ -1,10 +1,10 @@
-import { Btn, Field, inputCls, Modal } from '@/components/erp';
+import { Btn, ErrorBanner, Field, inputCls, Modal } from '@/components/erp';
 import { PaymentBadge, StatusBadge } from '@/components/order-bits';
 import { ResiPanel, type ShipmentInfo } from '@/components/resi-panel';
 import ErpLayout from '@/layouts/erp-layout';
 import { rupiah } from '@/lib/format';
-import { Head, Link, useForm } from '@inertiajs/react';
-import { BookOpen, Check, ChevronLeft, Info, Printer } from 'lucide-react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { BookOpen, Check, ChevronLeft, Info, Pencil, Printer } from 'lucide-react';
 import { useState } from 'react';
 
 interface Item {
@@ -19,6 +19,7 @@ interface Item {
     line_total: number;
     qty_from_stock: number;
     qty_to_buy: number;
+    held: { reason: 'kosong' | 'batal'; note: string | null; qty: number } | null;
 }
 interface Props {
     order: {
@@ -46,7 +47,7 @@ interface Props {
     };
     steps: { key: string; label: string; state: 'done' | 'now' | 'todo' | 'skipped' }[];
     cost: { cogs: number; profit: number; margin: number } | null;
-    can: { mark_paid: boolean; upload_label: boolean; cancel: boolean };
+    can: { mark_paid: boolean; upload_label: boolean; cancel: boolean; edit: boolean; purge: boolean };
     shipment: ShipmentInfo | null;
 }
 
@@ -56,10 +57,14 @@ function today() {
 }
 
 export default function OrderShow({ order, steps, cost, can, shipment }: Props) {
+    const { errors } = usePage().props as { errors: Record<string, string> };
     const [payOpen, setPayOpen] = useState(false);
     const [cancelOpen, setCancelOpen] = useState(false);
     const pay = useForm({ paid_at: today() });
     const cancel = useForm({ reason: '' });
+    const [purgeOpen, setPurgeOpen] = useState(false);
+    const purge = useForm({ reason: '', password: '' });
+    const held = ['dibatalkan', 'selesai', 'menunggu_pembatalan'].includes(order.status) ? [] : order.items.filter((i) => i.held);
     const qty = order.items.reduce((s, i) => s + i.qty, 0);
 
     return (
@@ -78,9 +83,19 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                 </div>
                 <StatusBadge status={order.status} label={order.status_label} />
                 {order.invoice && (
-                    <a href={`/orders/${order.id}/invoice`} target="_blank" rel="noopener" className="border-line hover:border-ink-3 inline-flex h-[42px] items-center gap-2 rounded-[10px] border px-[18px] font-medium">
+                    <a
+                        href={`/orders/${order.id}/invoice`}
+                        target="_blank"
+                        rel="noopener"
+                        className="border-line hover:border-ink-3 inline-flex h-[42px] items-center gap-2 rounded-[10px] border px-[18px] font-medium"
+                    >
                         <Printer className="size-[18px]" /> Cetak invoice
                     </a>
+                )}
+                {can.edit && (
+                    <Link href={`/orders/${order.id}/edit`} className="border-line hover:border-ink-3 inline-flex h-[42px] items-center gap-2 rounded-[10px] border px-[18px] font-medium">
+                        <Pencil className="size-[18px]" /> Ubah order
+                    </Link>
                 )}
                 {can.mark_paid && (
                     <Btn variant="primary" onClick={() => setPayOpen(true)}>
@@ -89,10 +104,29 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                 )}
             </div>
 
-            <div className="bg-brand-soft text-brand mb-4 flex items-start gap-2.5 rounded-xl px-4 py-3.5 text-[15px]">
-                <Info className="mt-0.5 size-5 shrink-0" />
-                <span>{order.waiting_for}</span>
-            </div>
+            {held.length === 0 && (
+                <div className="bg-brand-soft text-brand mb-4 flex items-start gap-2.5 rounded-xl px-4 py-3.5 text-[15px]">
+                    <Info className="mt-0.5 size-5 shrink-0" />
+                    <span>{order.waiting_for}</span>
+                </div>
+            )}
+
+            <ErrorBanner message={errors.order} />
+
+            {held.length > 0 && (
+                <div className="bg-bad-soft text-bad mb-4 rounded-xl px-4 py-3.5 text-[15px]" role="alert">
+                    <p className="font-medium">Order ini tertahan: ada kitab yang tidak didapat di Mesir.</p>
+                    <ul className="mt-1 list-disc pl-5">
+                        {held.map((i) => (
+                            <li key={i.id}>
+                                {i.title_latin} ×{i.held!.qty}: {i.held!.reason === 'kosong' ? 'kosong' : 'batal dibeli'}
+                                {i.held!.note && ` (${i.held!.note})`}
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="mt-1">Hubungi pembeli, lalu ganti atau kurangi kitabnya lewat Ubah order. Kalau pembeli mundur, ajukan pembatalan.</p>
+                </div>
+            )}
 
             {order.status !== 'dibatalkan' && (
                 <div className="card mb-4 overflow-x-auto">
@@ -166,7 +200,10 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                                         <td className="pl-4">
                                             <div className="flex flex-wrap gap-1.5 text-[13px]">
                                                 {i.qty_from_stock > 0 && <span className="bg-ok-soft text-ok rounded-md px-2 py-0.5">{i.qty_to_buy ? `${i.qty_from_stock} gudang` : 'gudang'}</span>}
-                                                {i.qty_to_buy > 0 && <span className="bg-gold-soft text-gold-ink rounded-md px-2 py-0.5">{i.qty_from_stock ? `${i.qty_to_buy} dari Mesir` : 'dari Mesir'}</span>}
+                                                {i.qty_to_buy > 0 && (
+                                                    <span className="bg-gold-soft text-gold-ink rounded-md px-2 py-0.5">{i.qty_from_stock ? `${i.qty_to_buy} dari Mesir` : 'dari Mesir'}</span>
+                                                )}
+                                                {held.includes(i) && <span className="bg-bad-soft text-bad rounded-md px-2 py-0.5">{i.held!.reason === 'kosong' ? 'kosong' : 'batal dibeli'}</span>}
                                             </div>
                                         </td>
                                         <td className="text-right">{rupiah(i.line_total)}</td>
@@ -242,7 +279,15 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                         <p className="text-ink-3 mt-1 text-sm">{[order.customer.address, order.customer.city].filter(Boolean).join(', ') || 'Alamat belum diisi di data customer.'}</p>
                     </section>
 
-                    <ResiPanel orderId={order.id} orderNumber={order.number} shipment={shipment} label={order.label} courier={order.courier} buyer={{ name: order.customer.name, phone: order.customer.phone }} canUpload={can.upload_label} />
+                    <ResiPanel
+                        orderId={order.id}
+                        orderNumber={order.number}
+                        shipment={shipment}
+                        label={order.label}
+                        courier={order.courier}
+                        buyer={{ name: order.customer.name, phone: order.customer.phone }}
+                        canUpload={can.upload_label}
+                    />
 
                     {cost && (
                         <section className="card !bg-soft num">
@@ -268,10 +313,20 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                             Ajukan pembatalan pesanan
                         </button>
                     )}
+                    {can.purge && (
+                        <button type="button" onClick={() => setPurgeOpen(true)} className="text-ink-3 hover:text-bad w-fit text-sm font-medium hover:underline">
+                            Hapus permanen
+                        </button>
+                    )}
                 </div>
             </div>
 
-            <Modal open={cancelOpen} onClose={() => setCancelOpen(false)} title="Ajukan pembatalan?" description="Pesanan berhenti di tahap ini sampai diputuskan di menu Pembatalan. Bila ditolak, pesanan kembali berjalan dan boleh diajukan lagi.">
+            <Modal
+                open={cancelOpen}
+                onClose={() => setCancelOpen(false)}
+                title="Ajukan pembatalan?"
+                description="Pesanan berhenti di tahap ini sampai diputuskan di menu Pembatalan. Bila ditolak, pesanan kembali berjalan dan boleh diajukan lagi."
+            >
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
@@ -280,7 +335,13 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                     className="grid gap-4"
                 >
                     <Field label="Alasan" error={cancel.errors.reason}>
-                        <textarea className={inputCls + ' h-24 py-2'} value={cancel.data.reason} onChange={(e) => cancel.setData('reason', e.target.value)} required placeholder="mis. pembeli membatalkan karena dobel pesan" />
+                        <textarea
+                            className={inputCls + ' h-24 py-2'}
+                            value={cancel.data.reason}
+                            onChange={(e) => cancel.setData('reason', e.target.value)}
+                            required
+                            placeholder="mis. pembeli membatalkan karena dobel pesan"
+                        />
                     </Field>
                     <div className="flex justify-end gap-2">
                         <Btn type="button" onClick={() => setCancelOpen(false)}>
@@ -288,6 +349,53 @@ export default function OrderShow({ order, steps, cost, can, shipment }: Props) 
                         </Btn>
                         <Btn variant="primary" className="!bg-bad" disabled={cancel.processing}>
                             Ajukan
+                        </Btn>
+                    </div>
+                </form>
+            </Modal>
+
+            <Modal
+                open={purgeOpen}
+                onClose={() => setPurgeOpen(false)}
+                title={`Hapus permanen order ${order.number}?`}
+                description="Order, invoice, resi, dan riwayatnya hilang dan tidak bisa dikembalikan."
+            >
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        const opts = { preserveScroll: true, onSuccess: () => setPurgeOpen(false), onError: () => purge.reset('password') };
+                        purge.delete(`/orders/${order.id}`, opts);
+                    }}
+                    className="grid gap-4"
+                >
+                    <ul className="bg-soft text-ink-2 list-disc rounded-xl py-3 pr-3 pl-7 text-sm">
+                        {order.status === 'selesai' ? (
+                            <li>Kitabnya sudah terkirim, jadi stok tidak berubah.</li>
+                        ) : (
+                            order.status !== 'dibatalkan' && <li>Kitab yang sudah diambil atau dibeli kembali ke stok, dan kuota bagasinya dilepas.</li>
+                        )}
+                        {order.payment_status === 'paid' && order.status !== 'dibatalkan' && (
+                            <li>Order ini sudah lunas. {rupiah(order.total)} ikut hilang dari laporan. Kalau pembeli hanya mundur, pakai pembatalan supaya refund tercatat.</li>
+                        )}
+                    </ul>
+                    <Field label="Alasan" error={purge.errors.reason}>
+                        <textarea
+                            className={inputCls + ' h-20 py-2'}
+                            value={purge.data.reason}
+                            onChange={(e) => purge.setData('reason', e.target.value)}
+                            required
+                            placeholder="mis. order dobel, salah input pembeli"
+                        />
+                    </Field>
+                    <Field label="Ketik ulang password Anda" error={purge.errors.password}>
+                        <input type="password" className={inputCls} value={purge.data.password} onChange={(e) => purge.setData('password', e.target.value)} autoComplete="current-password" required />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Btn type="button" onClick={() => setPurgeOpen(false)}>
+                            Batal
+                        </Btn>
+                        <Btn variant="primary" className="!bg-bad" disabled={purge.processing}>
+                            Hapus permanen
                         </Btn>
                     </div>
                 </form>

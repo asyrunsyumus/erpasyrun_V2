@@ -7,6 +7,7 @@ use App\Enums\Role;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Notifications\OrderNotice;
 use App\Notifications\PurchaseShortfall;
 use App\Support\Audit;
 use Illuminate\Support\Facades\DB;
@@ -83,7 +84,7 @@ class PurchaseService
         $unitCost = $p->qty > 0 ? (int) round($p->cost_idr / $p->qty) : 0;
 
         $needs = DB::table('purchase_needs')
-            ->where('product_id', $p->product_id)->where('status', 'open')
+            ->where('product_id', $p->product_id)->where('status', 'open')->whereNull('held_reason')
             ->orderBy('created_at')->orderBy('id')
             ->lockForUpdate()->get();
 
@@ -111,7 +112,7 @@ class PurchaseService
 
         // Sisa setelah kebutuhan pesanan: isi restok gudang (FIFO), lalu kelebihan.
         // Stok baru bertambah saat Tim Gudang mencentang kedatangan ini.
-        $restocks = DB::table('restock_needs')->where('product_id', $p->product_id)->where('status', 'open')
+        $restocks = DB::table('restock_needs')->where('product_id', $p->product_id)->where('status', 'open')->whereNull('held_reason')
             ->orderBy('created_at')->orderBy('id')->lockForUpdate()->get();
         foreach ($restocks as $r) {
             if ($remaining <= 0) {
@@ -134,7 +135,7 @@ class PurchaseService
             $this->arrive($purchaseId, (int) $p->product_id, $remaining, $unitCost, 'lebih', null);
         }
 
-        $openLeft = (int) DB::table('purchase_needs')->where('product_id', $p->product_id)->where('status', 'open')->sum(DB::raw('qty_needed - qty_fulfilled'));
+        $openLeft = (int) DB::table('purchase_needs')->where('product_id', $p->product_id)->where('status', 'open')->whereNull('held_reason')->sum(DB::raw('qty_needed - qty_fulfilled'));
         $ready = $this->advanceOrders(array_unique($touchedOrders), $user);
 
         // Pesanan yang baru lengkap langsung dicocokkan ke jadwal bagasi terdekat yang masih punya kuota.
@@ -151,12 +152,12 @@ class PurchaseService
     }
 
     /** Catat kedatangan barang dari belanja, menunggu dicentang gudang. Dijadwalkan ke bagasi terdekat bila ada. */
-    public function arrive(int $purchaseId, int $productId, int $qty, int $unitCost, string $source, ?int $restockId): void
+    public function arrive(int $purchaseId, int $productId, int $qty, int $unitCost, string $source, ?int $restockId, ?int $scheduleId = null): int
     {
-        $scheduleId = DB::table('baggage_schedules')->where('status', 'open')
+        $scheduleId ??= DB::table('baggage_schedules')->where('status', 'open')
             ->where('depart_date', '>=', now()->toDateString())->orderBy('depart_date')->orderBy('id')->value('id');
 
-        DB::table('purchase_arrivals')->insert([
+        return (int) DB::table('purchase_arrivals')->insertGetId([
             'purchase_id' => $purchaseId,
             'product_id' => $productId,
             'qty' => $qty,
@@ -228,6 +229,9 @@ class PurchaseService
                 ->exists();
             // Kalau kedatangannya sudah dicentang gudang, stok sudah bergerak → tidak boleh dikoreksi.
             $locked = $locked || DB::table('purchase_arrivals')->where('purchase_id', $purchaseId)->whereNotNull('received_at')->exists();
+            // Sebagian kitabnya milik order yang sudah dihapus permanen: menghitung ulang akan memunculkan stok yang tidak ada.
+            $locked = $locked || (int) DB::table('purchase_allocations')->where('purchase_id', $purchaseId)->sum('qty')
+                + (int) DB::table('purchase_arrivals')->where('purchase_id', $purchaseId)->sum('qty') < (int) $p->qty;
             if ($locked) {
                 throw ValidationException::withMessages(['qty' => 'Kitab dari catatan ini sudah ikut jadwal bagasi, jadi tidak bisa dikoreksi lagi.']);
             }
@@ -255,7 +259,88 @@ class PurchaseService
         });
     }
 
-    private function hasOpenNeeds(int $orderId): bool
+    /**
+     * Tahan kebutuhan belanja: kitabnya kosong di Mesir ('kosong') atau batal dibeli ('batal').
+     * Keluar dari daftar belanja, kuota bagasi yang dipesan ikut lepas, dan Owner/Admin diberi tahu supaya ordernya diurus.
+     *
+     * @return int jumlah kebutuhan yang ditahan
+     */
+    public function hold(array $needIds, array $restockIds, string $reason, ?string $note, User $user): int
+    {
+        return DB::transaction(function () use ($needIds, $restockIds, $reason, $note, $user) {
+            $held = ['held_reason' => $reason, 'held_note' => $note, 'held_at' => now(), 'held_by' => $user->id, 'updated_at' => now()];
+            $what = $reason === 'kosong' ? 'kosong di Mesir' : 'batal dibeli di Mesir';
+            $extra = $note ? " ({$note})" : '';
+
+            $needs = $this->needRows($needIds)->whereNull('n.held_reason')->get();
+            DB::table('purchase_needs')->whereIn('id', $needs->pluck('id'))->update($held);
+            foreach ($needs->groupBy('order_id') as $orderId => $rows) {
+                $order = Order::findOrFail($orderId);
+                app(BaggageService::class)->trimReserved($order->id);
+                $titles = $rows->map(fn ($r) => "\"{$r->title_latin}\" ×{$r->qty}")->implode(', ');
+                $this->orders->history($order, $order->status, $order->status, $user, mb_strimwidth("{$titles} {$what}{$extra}; kuota bagasinya dilepas", 0, 250, '…'));
+                $this->notifySales('egypt_held', "Order {$order->number}: {$titles} {$what}{$extra}. Ubah ordernya atau ajukan pembatalan.", $user, $order->id);
+            }
+
+            $restocks = DB::table('restock_needs as r')->join('products as p', 'p.id', '=', 'r.product_id')->whereIn('r.id', $restockIds)
+                ->where('r.status', 'open')->whereNull('r.held_reason')->lockForUpdate()->get(['r.id', 'p.title_latin']);
+            DB::table('restock_needs')->whereIn('id', $restocks->pluck('id'))->update($held);
+            DB::table('baggage_restocks')->whereIn('restock_need_id', $restocks->pluck('id'))->delete();
+            foreach ($restocks as $r) {
+                $this->notifySales('egypt_held', "Restok gudang: \"{$r->title_latin}\" {$what}{$extra}.", $user, null, '/purchases');
+            }
+
+            $n = $needs->count() + $restocks->count();
+            if ($n > 0) {
+                Audit::log('purchase.hold', null, null, ['alasan' => $reason, 'catatan' => $note, 'need_ids' => $needs->pluck('id')->all(), 'restock_ids' => $restocks->pluck('id')->all()]);
+                app(BaggageService::class)->matchWaiting($user); // kuota yang lepas dipakai pesanan lain
+            }
+
+            return $n;
+        });
+    }
+
+    /** Kitab ada lagi / jadi dibeli: kembali ke daftar belanja dan memesan kuota bagasi lagi. */
+    public function resume(array $needIds, array $restockIds, User $user): int
+    {
+        return DB::transaction(function () use ($needIds, $restockIds, $user) {
+            $clear = ['held_reason' => null, 'held_note' => null, 'held_at' => null, 'held_by' => null, 'updated_at' => now()];
+            $needs = $this->needRows($needIds)->whereNotNull('n.held_reason')->get();
+            DB::table('purchase_needs')->whereIn('id', $needs->pluck('id'))->update($clear);
+            foreach ($needs->groupBy('order_id') as $orderId => $rows) {
+                $order = Order::findOrFail($orderId);
+                $titles = $rows->map(fn ($r) => "\"{$r->title_latin}\" ×{$r->qty}")->implode(', ');
+                $this->orders->history($order, $order->status, $order->status, $user, mb_strimwidth("{$titles} kembali ke daftar belanja Mesir", 0, 250, '…'));
+                $this->notifySales('egypt_resumed', "Order {$order->number}: {$titles} kembali ke daftar belanja Mesir.", $user, $order->id);
+            }
+            $restocks = DB::table('restock_needs')->whereIn('id', $restockIds)->where('status', 'open')->whereNotNull('held_reason')->update($clear);
+            $n = $needs->count() + $restocks;
+            if ($n > 0) {
+                Audit::log('purchase.resume', null, null, ['need_ids' => $needs->pluck('id')->all(), 'restock_ids' => $restockIds]);
+                app(BaggageService::class)->matchWaiting($user);
+            }
+
+            return $n;
+        });
+    }
+
+    private function needRows(array $ids): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('purchase_needs as n')->join('order_items as i', 'i.id', '=', 'n.order_item_id')
+            ->join('orders as o', 'o.id', '=', 'i.order_id')->join('products as p', 'p.id', '=', 'n.product_id')
+            ->whereIn('n.id', $ids)->where('n.status', 'open')->whereNotIn('o.status', ['dibatalkan', 'menunggu_pembatalan'])
+            ->lockForUpdate()->select(['n.id', 'i.order_id', 'p.title_latin', DB::raw('n.qty_needed - n.qty_fulfilled as qty')]);
+    }
+
+    private function notifySales(string $kind, string $message, User $by, ?int $orderId, string $href = '/purchases'): void
+    {
+        // Admin tidak punya menu Belanja Mesir, jadi kabar tanpa order (restok) hanya untuk Owner.
+        $roles = $orderId ? [Role::Owner->value, Role::Admin->value] : [Role::Owner->value];
+        $to = User::whereIn('role', $roles)->where('is_active', true)->where('id', '!=', $by->id)->get();
+        Notification::send($to, new OrderNotice($kind, $message, $orderId, $href));
+    }
+
+    public function hasOpenNeeds(int $orderId): bool
     {
         return DB::table('purchase_needs as n')
             ->join('order_items as i', 'i.id', '=', 'n.order_item_id')
